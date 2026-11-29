@@ -1,6 +1,9 @@
 from unittest import TestCase
+from unittest.mock import patch
 
+from src.defenses.baseline import DeviceCountDefense, NoDefense
 from src.run import simulate, summarize
+from src.simulator.traffic import SMSGateway
 
 CONFIG = {
     "simulation": {"duration_hours": 2, "random_seed": 7},
@@ -9,7 +12,7 @@ CONFIG = {
     "attacks": [
         {"name": "small", "type": "high_volume", "number_of_attackers": 3, "requests_per_attacker": 40},
     ],
-    "defenses": ["none", "ml"],
+    "defenses": ["none", "ml", "device_count"],
     "ml": {"threshold": 0.5},
     "cost": {"default_sms_cost": 0.01, "sms_cost_per_country": {"US": 0.02}},
 }
@@ -21,16 +24,58 @@ class PipelineTests(TestCase):
         cls.rows = simulate(CONFIG)
 
     def test_every_request_gets_one_decision_per_defense_in_order(self):
-        by_defense = {}
-        for r in self.rows:
-            by_defense.setdefault(r["defense"], []).append(r)
-
-        self.assertEqual(set(by_defense), {"none", "ml"})
-        none, ml = by_defense["none"], by_defense["ml"]
-        self.assertEqual([r["request_id"] for r in none], list(range(len(none))))
-        self.assertEqual([r["request_id"] for r in ml], list(range(len(ml))))
-        self.assertEqual([r["timestamp"] for r in none], sorted(r["timestamp"] for r in none))
+        none = [r for r in self.rows if r["defense"] == "none"]
+        self.assertEqual(
+            [(r["request_id"], r["defense"]) for r in self.rows],
+            [(request_id, name) for request_id in range(len(none)) for name in CONFIG["defenses"]],
+        )
+        timestamps = [r["timestamp"] for r in self.rows]
+        self.assertEqual(timestamps, sorted(timestamps))
         self.assertEqual(sum(r["is_attack"] for r in none), 120)
+
+    def test_device_count_blocks_after_two_prior_attempts(self):
+        rows = [r for r in self.rows if r["defense"] == "device_count"]
+        history = {}
+        self.assertTrue(any(not r["allowed"] for r in rows))
+        for row in rows:
+            attempts = history.setdefault(row["device_id"], [])
+            count = sum((row["timestamp"] - ts).total_seconds() < 3600 for ts in attempts)
+            self.assertEqual(row["allowed"], count < 2)
+            self.assertEqual(row["reason"], "" if row["allowed"] else "device_requests_1h")
+            attempts.append(row["timestamp"])
+
+    def test_device_count_uses_configured_threshold(self):
+        cfg = {**CONFIG, "defenses": ["device_count"], "device_count": {"threshold": 3}}
+        rows = simulate(cfg)
+        self.assertEqual({row["allowed"] for row in rows if row["score"] == 2}, {True})
+        self.assertEqual({row["allowed"] for row in rows if row["score"] == 3}, {False})
+
+    def test_replay_keeps_sends_and_observations_separate(self):
+        cfg = {**CONFIG, "defenses": ["none", "device_count"]}
+        gateways = []
+
+        def make_gateway(*args):
+            gateway = SMSGateway(*args)
+            gateways.append(gateway)
+            return gateway
+
+        with (
+            patch("src.run.SMSGateway", side_effect=make_gateway),
+            patch.object(NoDefense, "observe", autospec=True) as none_observe,
+            patch.object(DeviceCountDefense, "observe", autospec=True) as device_observe,
+        ):
+            rows = simulate(cfg)
+
+        self.assertEqual(len(gateways), 2)
+        self.assertGreater(gateways[0].sent, gateways[1].sent)
+        for name, gateway, observe in zip(cfg["defenses"], gateways, [none_observe, device_observe]):
+            allowed = [row for row in rows if row["defense"] == name and row["allowed"]]
+            self.assertEqual(gateway.sent, len(allowed))
+            self.assertAlmostEqual(gateway.total_cost, sum(row["sms_cost"] for row in allowed))
+            self.assertEqual(
+                [call.args[1].request_id for call in observe.call_args_list],
+                [row["request_id"] for row in allowed],
+            )
 
     def test_no_defense_allows_everything_and_costs_use_destination(self):
         none = [r for r in self.rows if r["defense"] == "none"]
@@ -42,4 +87,4 @@ class PipelineTests(TestCase):
         self.assertEqual(simulate(CONFIG), self.rows)
 
     def test_summary_has_a_line_per_scenario_and_defense(self):
-        self.assertEqual(len(summarize(self.rows).splitlines()), 3)
+        self.assertEqual(len(summarize(self.rows).splitlines()), 4)

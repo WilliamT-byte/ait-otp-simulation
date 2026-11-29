@@ -23,8 +23,11 @@ attacks:
     number_of_attackers: 1000
     requests_per_attacker: 10
 
-# Options: none, ml
-defenses: [none, ml]
+# Options: none, ml, device_count
+defenses: [none, ml, device_count]
+
+device_count:
+  threshold: 2            # block after this many prior device attempts in one hour
 
 ml:
   threshold: 0.5           # block when Random Forest AIT score >= threshold

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import yaml
 
-from .defenses.baseline import NoDefense
+from .defenses.baseline import DeviceCountDefense, NoDefense
 from .simulator.attacks import generate_high_volume_attack
 from .simulator.legitimate import generate_legitimate_traffic
 from .simulator.traffic import RESULT_COLUMNS, Defense, OTPRequest, SMSGateway, merge
@@ -63,6 +63,8 @@ def build_defense(name: str, cfg: dict, attack: dict) -> Defense:
     """Fresh defense instance per run. Add new defenses here."""
     if name == "none":
         return NoDefense()
+    if name == "device_count":
+        return DeviceCountDefense(threshold=cfg.get("device_count", {}).get("threshold", 2))
     if name == "ml":
         from .defenses.ml import MLDefense  # lazy: sklearn only needed for ml
 
@@ -74,27 +76,28 @@ def build_defense(name: str, cfg: dict, attack: dict) -> Defense:
             threshold=cfg["ml"]["threshold"],
             seed=seed,
         )
-    raise ValueError(f"Unknown defense {name!r}; choose from ['ml', 'none']")
+    raise ValueError(f"Unknown defense {name!r}; choose from ['device_count', 'ml', 'none']")
 
 
-def run_defense(
-    defense: Defense, requests: list[OTPRequest], gateway: SMSGateway, scenario: str
+def replay(
+    requests: list[OTPRequest], defenses: list[tuple[Defense, SMSGateway]], scenario: str
 ) -> list[dict]:
     rows = []
     for req in requests:
-        decision = defense.decide(req)
-        if decision.allow:
-            gateway.send(req)
-            defense.observe(req)
-        rows.append({
-            **vars(req),
-            "scenario": scenario,
-            "defense": defense.name,
-            "allowed": decision.allow,
-            "score": decision.score,
-            "reason": decision.reason,
-            "sms_cost": gateway.price(req),
-        })
+        for defense, gateway in defenses:
+            decision = defense.decide(req)
+            if decision.allow:
+                gateway.send(req)
+                defense.observe(req)
+            rows.append({
+                **vars(req),
+                "scenario": scenario,
+                "defense": defense.name,
+                "allowed": decision.allow,
+                "score": decision.score,
+                "reason": decision.reason,
+                "sms_cost": gateway.price(req),
+            })
     return rows
 
 
@@ -104,9 +107,13 @@ def simulate(cfg: dict) -> list[dict]:
     rows = []
     for attack in cfg["attacks"]:
         requests = generate_traffic(cfg, attack, seed)
-        for name in cfg["defenses"]:
-            gateway = SMSGateway(costs.get("sms_cost_per_country") or {}, costs["default_sms_cost"])
-            rows += run_defense(build_defense(name, cfg, attack), requests, gateway, scenario_name(attack))
+        defenses = [
+            (build_defense(name, cfg, attack), SMSGateway(
+                costs.get("sms_cost_per_country") or {}, costs["default_sms_cost"]
+            ))
+            for name in cfg["defenses"]
+        ]
+        rows.extend(replay(requests, defenses, scenario_name(attack)))
     return rows
 
 

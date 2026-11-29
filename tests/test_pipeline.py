@@ -9,7 +9,7 @@ CONFIG = {
     "attacks": [
         {"name": "small", "type": "high_volume", "number_of_attackers": 3, "requests_per_attacker": 40},
     ],
-    "defenses": ["none", "ml"],
+    "defenses": ["none", "ml", "device_count"],
     "ml": {"threshold": 0.5},
     "cost": {"default_sms_cost": 0.01, "sms_cost_per_country": {"US": 0.02}},
 }
@@ -21,16 +21,24 @@ class PipelineTests(TestCase):
         cls.rows = simulate(CONFIG)
 
     def test_every_request_gets_one_decision_per_defense_in_order(self):
-        by_defense = {}
-        for r in self.rows:
-            by_defense.setdefault(r["defense"], []).append(r)
-
-        self.assertEqual(set(by_defense), {"none", "ml"})
-        none, ml = by_defense["none"], by_defense["ml"]
-        self.assertEqual([r["request_id"] for r in none], list(range(len(none))))
-        self.assertEqual([r["request_id"] for r in ml], list(range(len(ml))))
-        self.assertEqual([r["timestamp"] for r in none], sorted(r["timestamp"] for r in none))
+        none = [r for r in self.rows if r["defense"] == "none"]
+        self.assertEqual(
+            [(r["request_id"], r["defense"]) for r in self.rows],
+            [(request_id, name) for request_id in range(len(none)) for name in CONFIG["defenses"]],
+        )
+        timestamps = [r["timestamp"] for r in self.rows]
+        self.assertEqual(timestamps, sorted(timestamps))
         self.assertEqual(sum(r["is_attack"] for r in none), 120)
+
+    def test_device_count_blocks_after_two_prior_attempts(self):
+        rows = [r for r in self.rows if r["defense"] == "device_count"]
+        history = {}
+        self.assertTrue(any(not r["allowed"] for r in rows))
+        for row in rows:
+            attempts = history.setdefault(row["device_id"], [])
+            count = sum((row["timestamp"] - ts).total_seconds() < 3600 for ts in attempts)
+            self.assertEqual(row["allowed"], count < 2)
+            attempts.append(row["timestamp"])
 
     def test_no_defense_allows_everything_and_costs_use_destination(self):
         none = [r for r in self.rows if r["defense"] == "none"]
@@ -42,4 +50,4 @@ class PipelineTests(TestCase):
         self.assertEqual(simulate(CONFIG), self.rows)
 
     def test_summary_has_a_line_per_scenario_and_defense(self):
-        self.assertEqual(len(summarize(self.rows).splitlines()), 3)
+        self.assertEqual(len(summarize(self.rows).splitlines()), 4)

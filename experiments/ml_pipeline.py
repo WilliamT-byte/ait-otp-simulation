@@ -42,6 +42,16 @@ class ExperimentResult:
     device_rule: Evaluation
 
 
+@dataclass(frozen=True)
+class Calibration:
+    """A fitted model and cutoffs selected on an independent validation run."""
+
+    model: MLDetector
+    forest_threshold: float
+    device_threshold: float
+    split_sizes: tuple[int, int]
+
+
 def _extract(
     requests: Iterable[OTPRequest], split: str,
 ) -> tuple[list[dict[str, int]], list[bool]]:
@@ -65,14 +75,33 @@ def choose_threshold(labels: ArrayLike, scores: ArrayLike, max_fpr: float) -> fl
     return float(thresholds[allowed][np.argmax(recall[allowed])])
 
 
-def _compare(
-    validation_labels: list[bool],
-    validation_scores: ArrayLike,
-    test_labels: list[bool],
-    test_scores: ArrayLike,
-    max_validation_fpr: float,
-) -> Evaluation:
-    threshold = choose_threshold(validation_labels, validation_scores, max_validation_fpr)
+def fit_comparison(
+    *,
+    train: Iterable[OTPRequest],
+    validation: Iterable[OTPRequest],
+    max_validation_fpr: float = 0.01,
+    model_seed: int = 42,
+) -> Calibration:
+    """Fit once and select both cutoffs at the same validation FPR budget."""
+    train_rows, train_labels = _extract(train, "train")
+    validation_rows, validation_labels = _extract(validation, "validation")
+
+    model = MLDetector(seed=model_seed)
+    model.fit(train_rows, train_labels)
+    return Calibration(
+        model=model,
+        forest_threshold=choose_threshold(
+            validation_labels, model.score(validation_rows), max_validation_fpr
+        ),
+        device_threshold=choose_threshold(
+            validation_labels, [row["device_requests_1h"] for row in validation_rows],
+            max_validation_fpr,
+        ),
+        split_sizes=(len(train_rows), len(validation_rows)),
+    )
+
+
+def _evaluate(test_labels: list[bool], test_scores: ArrayLike, threshold: float) -> Evaluation:
     predicted = np.asarray(test_scores) >= threshold
     tn, fp, fn, tp = confusion_matrix(
         test_labels, predicted, labels=[False, True]
@@ -95,21 +124,15 @@ def run_experiment(
     by timestamp, preserving input order for ties. Each split starts with
     fresh feature history and both detectors see the same features.
     """
-    train_rows, train_labels = _extract(train, "train")
-    validation_rows, validation_labels = _extract(validation, "validation")
+    calibration = fit_comparison(
+        train=train, validation=validation,
+        max_validation_fpr=max_validation_fpr, model_seed=model_seed,
+    )
     test_rows, test_labels = _extract(test, "test")
-
-    model = MLDetector(seed=model_seed)
-    model.fit(train_rows, train_labels)
-    forest = _compare(
-        validation_labels, model.score(validation_rows),
-        test_labels, model.score(test_rows), max_validation_fpr,
+    forest = _evaluate(
+        test_labels, calibration.model.score(test_rows), calibration.forest_threshold,
     )
-    device_rule = _compare(
-        validation_labels, [row["device_requests_1h"] for row in validation_rows],
-        test_labels, [row["device_requests_1h"] for row in test_rows],
-        max_validation_fpr,
+    device_rule = _evaluate(
+        test_labels, [row["device_requests_1h"] for row in test_rows], calibration.device_threshold,
     )
-    return ExperimentResult(
-        (len(train_rows), len(validation_rows), len(test_rows)), forest, device_rule
-    )
+    return ExperimentResult((*calibration.split_sizes, len(test_rows)), forest, device_rule)

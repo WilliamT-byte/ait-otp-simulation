@@ -3,6 +3,8 @@ from datetime import datetime, timedelta
 from unittest import TestCase
 from unittest.mock import patch
 
+from experiments.evaluate_holdout import evaluate
+from experiments.ml_pipeline import fit_comparison
 from src.defenses.baseline import DeviceCountDefense, NoDefense
 from src.run import generate_traffic, replay, simulate, summarize
 from src.simulator.traffic import SMSGateway
@@ -163,3 +165,27 @@ class PipelineTests(TestCase):
 
         result = summarize(rows).splitlines()[1].split()
         self.assertEqual(result[4], "0.00")
+
+
+    def test_held_out_scenarios_reuse_calibration_with_fresh_history(self):
+        scenario = CONFIG["attacks"][0]
+        calibration = fit_comparison(
+            train=generate_traffic(CONFIG, scenario, 80),
+            validation=generate_traffic(CONFIG, scenario, 81),
+            max_validation_fpr=0,
+        )
+        cfg = {**CONFIG, "attacks": [scenario, {**scenario, "name": "repeat"}]}
+        with patch("src.defenses.ml.MLDefense.train", side_effect=AssertionError("retraining")):
+            rows = evaluate(cfg, calibration)
+
+        first = [{**row, "scenario": "repeat"} for row in rows if row["scenario"] == "small"]
+        repeat = [row for row in rows if row["scenario"] == "repeat"]
+        self.assertTrue(first)
+        self.assertEqual(first, repeat)
+        thresholds = {
+            "ml": calibration.forest_threshold,
+            "device_count": calibration.device_threshold,
+        }
+        for row in repeat:
+            if row["defense"] in thresholds:
+                self.assertEqual(row["allowed"], row["score"] < thresholds[row["defense"]])

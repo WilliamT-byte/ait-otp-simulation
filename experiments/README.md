@@ -1,0 +1,74 @@
+# OTP detection experiments
+
+From the repository root, use Python 3.12 to set up and run the baseline:
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements-ml.txt
+.venv/bin/python -m experiments.train_ml
+.venv/bin/python -m unittest discover -s tests
+```
+
+## Plug in another scenario
+
+`train_ml.py` supplies the current high-volume traffic. Scenario scripts can
+call the same pipeline directly:
+
+```python
+from experiments.ml_pipeline import run_experiment
+from experiments.train_ml import high_volume_traffic
+
+result = run_experiment(
+    train=high_volume_traffic(42),
+    validation=high_volume_traffic(43),
+    test=high_volume_traffic(44),  # Replace with a new scenario's OTPRequests.
+)
+print(result.random_forest.recall, result.device_rule.recall)
+```
+
+- Pass three independent runs of `OTPRequest` records. Each must contain both
+  `LEGITIMATE` and `AIT` requests. The test run can use a different scenario
+  to measure how the detector performs on traffic it hasn't seen.
+- The pipeline sorts each run by timestamp and preserves input order for ties.
+  It computes the rolling counts with fresh history for each run. Labels are
+  used for training and evaluation. Both detectors get the same feature rows.
+- Both thresholds are chosen on validation traffic with the same false-positive
+  budget. Test metrics are computed at those thresholds, so the test
+  false-positive rate can differ from the validation budget.
+
+## First held-out results
+
+The default runner uses independent 24-hour runs for training, validation,
+and testing (run seeds 42, 43, and 44). The held-out run contains 10,000 AIT
+and 19,869 legitimate requests.
+
+| Detector | Threshold | True positives | False positives | False negatives | True negatives | Precision | Recall | False-positive rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Random Forest | 0.05461891964731361 | 9,980 | 28 | 20 | 19,841 | 99.72% | 99.80% | 0.14% |
+| Device-count rule | 2 | 9,980 | 65 | 20 | 19,804 | 99.35% | 99.80% | 0.33% |
+
+These measurements cover the current high-volume synthetic scenario. The
+two classes differ sharply in activity per device, so this run mainly
+checks that the pipeline works and establishes a comparison for future
+scenarios.
+
+## Traffic sample
+
+[`data/traffic_sample.csv`](data/traffic_sample.csv) contains 25 requests from
+each class for inspection. It comes from a separate replay with 10,000 users
+and seed 42 passed directly to each generator. Each class was sampled with
+a fresh Python `Random(477)` after feature extraction on the full chronological
+replay (legitimate requests first for timestamp ties between streams).
+The CSV includes raw synthetic IDs and labels for inspection. The model
+uses only the two numeric count columns.
+
+| Prior request count | Legitimate min / median / max | AIT min / median / max |
+| --- | ---: | ---: |
+| Same IP, 5 minutes | 0 / 0 / 1 | 0 / 4 / 8 |
+| Same device, 1 hour | 0 / 0 / 1 | 10 / 42 / 56 |
+
+In that full replay (20,176 legitimate requests and 10,000 AIT requests), an
+exploratory cutoff of four prior requests per device in one hour caught
+9,960 AIT requests and flagged zero legitimate requests. That cutoff was
+chosen after inspecting the replay. The held-out comparison above uses
+thresholds selected separately on its validation run.

@@ -30,12 +30,12 @@ services.
 
 ## Setup
 
-Requires Python 3.12 (used by the ML experiments).
+Requires Python 3.12.
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-ml.txt   # numpy + scikit-learn
+pip install -r requirements.txt   # numpy, scikit-learn, pyyaml
 ```
 
 Run the tests:
@@ -44,24 +44,77 @@ Run the tests:
 python -m unittest discover -s tests
 ```
 
-## Running
+## Running the simulation
 
-Run commands from the repository root. Modules must be run with `-m`
-because they use package-relative imports.
-
-The full simulation runner (`src/run.py`) is not built yet. Until it is,
-each generator can be run on its own as a quick demo:
+Run from the repository root (modules use package-relative imports, so
+always use `-m`):
 
 ```bash
-python3 -m src.simulator.legitimate   # 10 users, 24h of legitimate traffic
-python3 -m src.simulator.attacks      # 10 attackers x 1000 requests (high-volume AIT)
-python3 -m src.simulator.users        # print 10 simulated users
-python -m experiments.train_ml        # train/compare Random Forest vs device-count rule
+python -m src.run
+python -m src.run --config config/my_experiment.yaml --out results/my_experiment
 ```
 
-See [`experiments/README.md`](experiments/README.md) for the ML
-experiment details and results.
+| Argument | Default | Description |
+| --- | --- | --- |
+| `--config` | `config/simulation_config.yaml` | YAML file describing the run |
+| `--out` | `results` | Directory where `results.csv` is written |
 
-These demos take no command-line arguments; their parameters are set in
-each file's `if __name__ == "__main__":` block.
-`config/simulation_config.yaml` is not read by anything yet.
+The runner generates legitimate traffic once, merges it with each attack
+scenario, and replays the combined stream in timestamp order through every
+defense. It prints a summary table and writes one row per
+(request, defense) to `<out>/results.csv`.
+
+Example summary (default config):
+
+```
+scenario             defense     attacks blocked  legit blocked   SMS cost  cost prevented
+concentrated         none                  0.00%          0.00%    $224.02           $0.00
+concentrated         ml                   99.77%          0.03%    $149.14          $74.87
+spread_out           none                  0.00%          0.00%    $224.02           $0.00
+spread_out           ml                   28.69%          5.46%    $194.37          $29.65
+```
+
+### Configuration
+
+All experiment settings live in the YAML file
+(see [`config/simulation_config.yaml`](config/simulation_config.yaml)):
+
+| Key | Meaning |
+| --- | --- |
+| `simulation.duration_hours` | Length of the simulated period |
+| `simulation.random_seed` | Master seed; same seed gives identical results |
+| `users.number` | Size of the simulated user population |
+| `legitimate_traffic.average_requests_per_user_per_day` | Mean OTP requests per legitimate user per day |
+| `attacks` | List of attack scenarios. `type` selects the generator (`high_volume`), `name` labels it in results, every other key is passed to the generator (e.g. `number_of_attackers`, `requests_per_attacker`) |
+| `defenses` | Defenses to compare: `none`, `ml` |
+| `ml.threshold` | Block when the Random Forest attack score is at or above this |
+| `cost.default_sms_cost` | USD per SMS for destinations not listed below |
+| `cost.sms_cost_per_country` | Per-destination-country SMS price, e.g. `{LV: 0.25}` |
+
+The `ml` defense trains on a separate simulated run (seed + 1000) of the
+same scenario, never on the traffic it is evaluated on.
+
+### Output columns (`results.csv`)
+
+Request fields (`timestamp`, `user_id`, `device_id`, `ip_address`,
+`ip_country`, `destination_id`, `destination_country`, `verified`,
+`is_attack`, `request_id`) plus `scenario`, `defense`, `allowed`, `score`,
+`reason`, and `sms_cost` (price of that SMS; incurred only when `allowed`).
+
+### Adding a component
+
+- **Attack generator:** add it to `ATTACKS` in `src/run.py`.
+- **Defense:** subclass `Defense` from `src/simulator/traffic.py` and add a
+  branch in `build_defense` in `src/run.py`.
+
+## Other entry points
+
+```bash
+python -m src.simulator.legitimate   # demo: 10 users, 24h of legitimate traffic
+python -m src.simulator.attacks      # demo: 10 attackers x 1000 requests
+python -m src.simulator.users        # demo: print 10 simulated users
+python -m experiments.train_ml       # Random Forest vs device-count rule study
+```
+
+The demos take no arguments. See
+[`experiments/README.md`](experiments/README.md) for the ML experiment.

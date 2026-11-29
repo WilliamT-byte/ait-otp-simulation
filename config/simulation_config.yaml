@@ -1,6 +1,6 @@
 simulation:
   duration_hours: 24
-  random_seed: 42
+  random_seed: 42          # same seed -> identical results
 
 users:
   number: 10000
@@ -8,12 +8,27 @@ users:
 legitimate_traffic:
   average_requests_per_user_per_day: 2
 
-attack:
-  type: high_volume
-  number_of_attackers: 10
+# Each scenario is merged with the same legitimate traffic and run against
+# every defense below. `type` picks the generator (see ATTACKS in src/run.py),
+# `name` labels it in results (defaults to type), and every other key is
+# passed to the generator as a keyword argument.
+# Same total volume, increasingly distributed:
+attacks:
+  - name: concentrated
+    type: high_volume
+    number_of_attackers: 10
+    requests_per_attacker: 1000
+  - name: spread_out
+    type: high_volume
+    number_of_attackers: 1000
+    requests_per_attacker: 10
+
+# Options: none, ml
+defenses: [none, ml]
+
+ml:
+  threshold: 0.5           # block when Random Forest AIT score >= threshold
 
 cost:
-  sms_cost_per_message: 0.0075
-
-defense:
-  type: none
+  default_sms_cost: 0.0075 # USD per SMS for countries not listed below
+  sms_cost_per_country: {} # e.g. {LV: 0.25, US: 0.0075}

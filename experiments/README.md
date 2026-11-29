@@ -4,7 +4,7 @@ From the repository root, use Python 3.12 to set up and run the baseline:
 
 ```sh
 python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements-ml.txt
+.venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m experiments.train_ml
 .venv/bin/python -m unittest discover -s tests
 ```

@@ -68,11 +68,12 @@ class Defense:
 # One row per (request, defense) in results CSV. evaluation/ reads only this.
 RESULT_COLUMNS = [
     *OTPRequest.__dataclass_fields__,
+    "scenario",
     "defense",
     "allowed",
     "score",
     "reason",
-    "sms_cost",  # cost actually incurred: 0 if blocked
+    "sms_cost",  # price of this SMS; incurred only if allowed
 ]
 
 
@@ -102,8 +103,11 @@ class SMSGateway:
         self.total_cost = 0.0
         self.sent = 0
 
+    def price(self, req: OTPRequest) -> float:
+        return self.cost_per_country.get(req.destination_country, self.default_cost)
+
     def send(self, req: OTPRequest) -> float:
-        cost = self.cost_per_country.get(req.destination_country, self.default_cost)
+        cost = self.price(req)
         self.total_cost += cost
         self.sent += 1
         return cost

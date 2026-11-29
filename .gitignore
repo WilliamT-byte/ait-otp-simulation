@@ -71,6 +71,10 @@ instance/
 # Sphinx documentation
 docs/_build/
 
+# Local course PDFs
+/CSCE 477 Project.pdf
+/CSCE 477 Project Presentation.pdf
+
 # PyBuilder
 .pybuilder/
 target/

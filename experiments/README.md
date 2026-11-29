@@ -26,8 +26,9 @@ result = run_experiment(
 print(result.random_forest.recall, result.device_rule.recall)
 ```
 
-- Pass three independent runs of `OTPRequest` records. Each must contain both
-  `LEGITIMATE` and `AIT` requests. The test run can use a different scenario
+- Pass three independent runs of `OTPRequest` records (defined in
+  `src/simulator/traffic.py`). Each must contain both legitimate
+  (`is_attack=False`) and attack (`is_attack=True`) requests. The test run can use a different scenario
   to measure how the detector performs on traffic it hasn't seen.
 - The pipeline sorts each run by timestamp and preserves input order for ties.
   It computes the rolling counts with fresh history for each run. Labels are

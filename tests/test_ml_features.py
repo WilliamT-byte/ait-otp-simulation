@@ -2,18 +2,20 @@ from datetime import datetime, timedelta
 from unittest import TestCase
 
 from src.defenses.ml_features import MLFeatureExtractor
-from src.simulator.legitimate import OTPRequest
+from src.simulator.traffic import OTPRequest
 
 
-def request(seconds, ip="ip-a", device="device-a", label="LEGITIMATE"):
+def request(seconds, ip="ip-a", device="device-a", is_attack=False):
     return OTPRequest(
         timestamp=datetime(2026, 1, 1) + timedelta(seconds=seconds),
         user_id="user",
         device_id=device,
         ip_address=ip,
+        ip_country="US",
         destination_id="destination",
-        country="US",
-        label=label,
+        destination_country="US",
+        verified=not is_attack,
+        is_attack=is_attack,
     )
 
 
@@ -22,7 +24,7 @@ class MLFeatureTests(TestCase):
         extractor = MLFeatureExtractor()
         requests = [
             request(0),
-            request(0, device="device-b", label="AIT"),
+            request(0, device="device-b", is_attack=True),
             request(1, ip="ip-b"),
             request(299),
             request(300),

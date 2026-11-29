@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..simulator.legitimate import OTPRequest
+    from ..simulator.traffic import OTPRequest
 
 
 class _RollingCount:

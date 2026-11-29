@@ -3,16 +3,23 @@ from unittest import TestCase
 
 from experiments.ml_pipeline import choose_threshold, run_experiment
 from src.defenses.ml import MLDetector
-from src.simulator.legitimate import OTPRequest
+from src.simulator.traffic import OTPRequest
 
 
 def traffic(attack_count):
     start = datetime(2026, 1, 1)
     for second in range(attack_count + 1):
-        label = "LEGITIMATE" if second == 0 else "AIT"
+        is_attack = second != 0
         yield OTPRequest(
-            start + timedelta(seconds=second), "account", "device",
-            "192.0.2.1", "destination", "US", label,
+            timestamp=start + timedelta(seconds=second),
+            user_id="account",
+            device_id="device",
+            ip_address="192.0.2.1",
+            ip_country="US",
+            destination_id="destination",
+            destination_country="US",
+            verified=not is_attack,
+            is_attack=is_attack,
         )
 
 
@@ -31,7 +38,7 @@ class MLTrainingTests(TestCase):
         detector.fit([quiet, busy] * 10, [False, True] * 10)
 
         quiet_score, busy_score, extra_fields_score = detector.score(
-            [quiet, busy, {**quiet, "label": "AIT", "device_id": "attacker_1"}]
+            [quiet, busy, {**quiet, "is_attack": True, "device_id": "attacker_1"}]
         )
 
         self.assertLess(quiet_score, busy_score)

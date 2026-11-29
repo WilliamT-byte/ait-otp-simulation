@@ -1,19 +1,8 @@
-from dataclasses import dataclass, asdict
+from .traffic import OTPRequest, requests_to_dicts
 from datetime import datetime, timedelta
 import numpy as np
 
 from .users import SimulatedUser, generate_simulated_users
-
-
-@dataclass
-class OTPRequest:
-    timestamp: datetime
-    user_id: str
-    device_id: str
-    ip_address: str
-    destination_id: str
-    country: str
-    label: str
 
 
 def generate_legitimate_traffic(
@@ -26,7 +15,7 @@ def generate_legitimate_traffic(
     Generate simulated legitimate OTP requests.
 
     No real SMS messages are sent.
-    Every request is labeled LEGITIMATE for evaluation.
+    Every request has is_attack=False for evaluation.
     """
 
     rng = np.random.default_rng(seed)
@@ -62,8 +51,10 @@ def generate_legitimate_traffic(
                 device_id=user.device_id,
                 ip_address=user.ip_address,
                 destination_id=user.destination_id,
-                country=user.country,
-                label="LEGITIMATE"
+                ip_country=user.country,
+                destination_country=user.country,
+                verified=True,
+                is_attack=False
             )
 
             requests.append(request)
@@ -73,14 +64,6 @@ def generate_legitimate_traffic(
     )
 
     return requests
-
-
-def requests_to_dicts(
-    requests: list[OTPRequest]
-) -> list[dict]:
-    """Convert OTP requests into dictionaries."""
-
-    return [asdict(request) for request in requests]
 
 
 if __name__ == "__main__":

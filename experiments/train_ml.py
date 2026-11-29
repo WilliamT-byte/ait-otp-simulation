@@ -4,7 +4,8 @@ from collections.abc import Iterator
 from itertools import chain
 
 from src.simulator.attacks import generate_high_volume_attack
-from src.simulator.legitimate import OTPRequest, generate_legitimate_traffic
+from src.simulator.legitimate import generate_legitimate_traffic
+from src.simulator.traffic import OTPRequest
 from src.simulator.users import generate_simulated_users
 
 from .ml_pipeline import Evaluation, run_experiment

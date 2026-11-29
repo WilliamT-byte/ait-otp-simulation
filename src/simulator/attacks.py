@@ -1,9 +1,8 @@
-from dataclasses import asdict
 from datetime import datetime, timedelta
 import numpy as np
 
 from .users import SimulatedUser
-from .legitimate import OTPRequest
+from .traffic import OTPRequest, requests_to_dicts
 
 
 def generate_high_volume_attack(
@@ -61,8 +60,10 @@ def generate_high_volume_attack(
                 device_id=f"attack_device_{attacker_number:04d}",
                 ip_address=f"198.51.100.{attacker_number}",
                 destination_id=destination_id,
-                country=attacker.country,
-                label="AIT"
+                ip_country=attacker.country,
+                destination_country=attacker.country,
+                verified=False,
+                is_attack=True
             )
 
             requests.append(request)
@@ -72,14 +73,6 @@ def generate_high_volume_attack(
     )
 
     return requests
-
-
-def requests_to_dicts(
-    requests: list[OTPRequest]
-) -> list[dict]:
-    """Convert attack requests into dictionaries."""
-
-    return [asdict(request) for request in requests]
 
 
 if __name__ == "__main__":

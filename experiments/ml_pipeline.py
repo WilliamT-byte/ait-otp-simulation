@@ -10,7 +10,7 @@ from sklearn.metrics import confusion_matrix, roc_curve
 
 from src.defenses.ml import MLDetector
 from src.defenses.ml_features import MLFeatureExtractor
-from src.simulator.legitimate import OTPRequest
+from src.simulator.traffic import OTPRequest
 
 
 @dataclass(frozen=True)
@@ -48,12 +48,10 @@ def _extract(
     extractor = MLFeatureExtractor()
     features, labels = [], []
     for request in sorted(requests, key=lambda request: request.timestamp):
-        if request.label not in {"LEGITIMATE", "AIT"}:
-            raise ValueError(f"{split}: unknown request label {request.label!r}")
         features.append(extractor.observe(request))
-        labels.append(request.label == "AIT")
+        labels.append(request.is_attack)
     if set(labels) != {False, True}:
-        raise ValueError(f"{split}: provide both LEGITIMATE and AIT requests")
+        raise ValueError(f"{split}: provide both legitimate and attack requests")
     return features, labels
 
 

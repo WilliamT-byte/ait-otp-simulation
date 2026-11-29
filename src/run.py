@@ -84,11 +84,12 @@ def replay(
 ) -> list[dict]:
     rows = []
     for req in requests:
+        decision_request = req.for_decision()
         for defense, gateway in defenses:
-            decision = defense.decide(req)
+            decision = defense.decide(decision_request)
             if decision.allow:
                 gateway.send(req)
-                defense.observe(req)
+                defense.observe(decision_request, req.verified)
             rows.append({
                 **vars(req),
                 "scenario": scenario,

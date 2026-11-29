@@ -112,6 +112,10 @@ For `device_count`, `score` is the number of prior attempts in the window.
 - **Attack generator:** add it to `ATTACKS` in `src/run.py`.
 - **Defense:** subclass `Defense` from `src/simulator/traffic.py` and add a
   branch in `build_defense` in `src/run.py`.
+  `decide(request)` receives a `DecisionRequest` with fields available at
+  arrival. For allowed requests, `observe(request, verified)` receives
+  the simulated verification outcome. The attack label stays in the
+  training and evaluation data.
 
 ## Other entry points
 

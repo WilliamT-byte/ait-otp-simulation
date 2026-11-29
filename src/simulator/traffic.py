@@ -24,6 +24,20 @@ from datetime import datetime
 from itertools import chain
 
 
+@dataclass(frozen=True)
+class DecisionRequest:
+    """Request fields available before the simulator sends an OTP."""
+
+    timestamp: datetime
+    user_id: str
+    device_id: str
+    ip_address: str
+    ip_country: str
+    destination_id: str
+    destination_country: str
+    request_id: int
+
+
 @dataclass
 class OTPRequest:
     timestamp: datetime
@@ -36,6 +50,18 @@ class OTPRequest:
     verified: bool            # ground truth: was the OTP entered? Defenses must NOT read this in decide()
     is_attack: bool           # ground truth label. Defenses must NOT read this
     request_id: int = -1      # set by the runner after merging streams
+
+    def for_decision(self) -> DecisionRequest:
+        return DecisionRequest(
+            timestamp=self.timestamp,
+            user_id=self.user_id,
+            device_id=self.device_id,
+            ip_address=self.ip_address,
+            ip_country=self.ip_country,
+            destination_id=self.destination_id,
+            destination_country=self.destination_country,
+            request_id=self.request_id,
+        )
 
 
 @dataclass
@@ -54,14 +80,13 @@ class Defense:
 
     name = "base"
 
-    def decide(self, req: OTPRequest) -> Decision:
+    def decide(self, req: DecisionRequest) -> Decision:
         raise NotImplementedError
 
-    def observe(self, req: OTPRequest) -> None:
+    def observe(self, req: DecisionRequest, verified: bool) -> None:
         """
-        Called after decide() for allowed requests, with req.verified now
-        fair to read (the user did or didn't enter the code). Override to
-        learn from verification outcomes; ignore otherwise.
+        Called after decide() for allowed requests. The verified argument says
+        whether the user entered the code. Override to learn from that outcome.
         """
 
 

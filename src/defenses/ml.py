@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping, Sequence
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 
-from ..simulator.traffic import Decision, Defense, OTPRequest
+from ..simulator.traffic import Decision, DecisionRequest, Defense, OTPRequest
 from .ml_features import MLFeatureExtractor
 
 FEATURE_NAMES = ("ip_requests_5min", "device_requests_1h")
@@ -66,7 +66,7 @@ class MLDefense(Defense):
         detector.fit(rows, labels)
         return cls(detector, threshold)
 
-    def decide(self, req: OTPRequest) -> Decision:
+    def decide(self, req: DecisionRequest) -> Decision:
         row = self.features.observe(req)
         key = tuple(row[name] for name in FEATURE_NAMES)
         if key not in self._scores:

@@ -119,25 +119,32 @@ def simulate(cfg: dict) -> list[dict]:
 
 
 def summarize(rows: list[dict]) -> str:
+    """Report detection, false positives, simulated latency, and SMS costs."""
     groups: dict[tuple, list[dict]] = {}
     for r in rows:
         groups.setdefault((r["scenario"], r["defense"]), []).append(r)
 
     lines = [
-        f"{'scenario':<20} {'defense':<10} {'attacks blocked':>16} "
-        f"{'legit blocked':>14} {'SMS cost':>10} {'cost prevented':>15}"
+        f"{'scenario':<20} {'defense':<12} {'attacks blocked':>16} "
+        f"{'legit blocked':>14} {'first detection (s)':>19} "
+        f"{'SMS cost':>10} {'cost prevented':>15}"
     ]
     for (scenario, defense), group in groups.items():
         attacks = [r for r in group if r["is_attack"]]
         legit = [r for r in group if not r["is_attack"]]
-        blocked_attacks = sum(not r["allowed"] for r in attacks)
+        blocked_attacks = [r for r in attacks if not r["allowed"]]
+        latency = "N/A"
+        if blocked_attacks:
+            first_attack = min(r["timestamp"] for r in attacks)
+            first_detection = min(r["timestamp"] for r in blocked_attacks)
+            latency = f"{(first_detection - first_attack).total_seconds():.2f}"
         blocked_legit = sum(not r["allowed"] for r in legit)
         incurred = sum(r["sms_cost"] for r in group if r["allowed"])
         prevented = sum(r["sms_cost"] for r in group if not r["allowed"])
         lines.append(
-            f"{scenario:<20} {defense:<10} "
-            f"{blocked_attacks / max(len(attacks), 1):>16.2%} "
-            f"{blocked_legit / max(len(legit), 1):>14.2%} "
+            f"{scenario:<20} {defense:<12} "
+            f"{len(blocked_attacks) / max(len(attacks), 1):>16.2%} "
+            f"{blocked_legit / max(len(legit), 1):>14.2%} {latency:>19} "
             f"{'$' + format(incurred, ',.2f'):>10} {'$' + format(prevented, ',.2f'):>15}"
         )
     return "\n".join(lines)

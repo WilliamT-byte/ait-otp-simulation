@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..simulator.traffic import OTPRequest
+    from ..simulator.traffic import DecisionRequest, OTPRequest
 
 
 class _RollingCount:
@@ -46,7 +46,7 @@ class MLFeatureExtractor:
         self._device = _RollingCount(timedelta(hours=1))
         self._last_timestamp: datetime | None = None
 
-    def observe(self, request: OTPRequest) -> dict[str, int]:
+    def observe(self, request: DecisionRequest | OTPRequest) -> dict[str, int]:
         """Return counts for prior requests, then record this request.
 
         Requests exactly one window old are expired. Earlier requests with

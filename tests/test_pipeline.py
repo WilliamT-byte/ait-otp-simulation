@@ -1,8 +1,9 @@
+from dataclasses import replace
 from unittest import TestCase
 from unittest.mock import patch
 
 from src.defenses.baseline import DeviceCountDefense, NoDefense
-from src.run import simulate, summarize
+from src.run import generate_traffic, replay, simulate, summarize
 from src.simulator.traffic import SMSGateway
 
 CONFIG = {
@@ -76,6 +77,33 @@ class PipelineTests(TestCase):
                 [call.args[1].request_id for call in observe.call_args_list],
                 [row["request_id"] for row in allowed],
             )
+
+    def test_detector_sees_only_information_available_at_each_stage(self):
+        original = generate_traffic(CONFIG, CONFIG["attacks"][0], 7)[0]
+        requests = [
+            original,
+            replace(original, is_attack=not original.is_attack, verified=not original.verified),
+        ]
+        defense = NoDefense()
+        gateway = SMSGateway({}, 0.01)
+        with (
+            patch.object(defense, "decide", wraps=defense.decide) as decide,
+            patch.object(defense, "observe", wraps=defense.observe) as observe,
+        ):
+            rows = replay(requests, [(defense, gateway)], "small")
+
+        decision_inputs = [call.args[0] for call in decide.call_args_list]
+        expected = vars(original).copy()
+        del expected["is_attack"], expected["verified"]
+        self.assertEqual([vars(req) for req in decision_inputs], [expected, expected])
+        self.assertEqual(
+            [call.args for call in observe.call_args_list],
+            [
+                (view, request.verified) for view, request in zip(decision_inputs, requests)
+            ],
+        )
+        self.assertEqual([row["is_attack"] for row in rows], [req.is_attack for req in requests])
+        self.assertEqual([row["verified"] for row in rows], [req.verified for req in requests])
 
     def test_no_defense_allows_everything_and_costs_use_destination(self):
         none = [r for r in self.rows if r["defense"] == "none"]

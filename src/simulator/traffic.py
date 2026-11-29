@@ -18,8 +18,10 @@ Generator contract (legitimate.py, attacks.py):
 Defense contract (defenses/*.py): subclass Defense below.
 """
 
-from dataclasses import dataclass, asdict
+from collections.abc import Iterable
+from dataclasses import dataclass, asdict, replace
 from datetime import datetime
+from itertools import chain
 
 
 @dataclass
@@ -76,3 +78,32 @@ RESULT_COLUMNS = [
 
 def requests_to_dicts(requests: list[OTPRequest]) -> list[dict]:
     return [asdict(r) for r in requests]
+
+
+def merge(*streams: Iterable[OTPRequest]) -> list[OTPRequest]:
+    """
+    Combine generator outputs into one chronological stream with request_ids
+    0..n-1. Equal timestamps keep argument order (stable sort), so results
+    are reproducible. Returns copies; the input requests are not modified.
+    """
+    merged = sorted(chain(*streams), key=lambda r: r.timestamp)
+    return [replace(r, request_id=i) for i, r in enumerate(merged)]
+
+
+class SMSGateway:
+    """
+    Simulated SMS sender. send() never contacts a network or carrier;
+    it only records what the message would have cost.
+    """
+
+    def __init__(self, cost_per_country: dict[str, float], default_cost: float):
+        self.cost_per_country = cost_per_country
+        self.default_cost = default_cost
+        self.total_cost = 0.0
+        self.sent = 0
+
+    def send(self, req: OTPRequest) -> float:
+        cost = self.cost_per_country.get(req.destination_country, self.default_cost)
+        self.total_cost += cost
+        self.sent += 1
+        return cost

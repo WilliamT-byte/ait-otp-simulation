@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import datetime, timedelta
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -116,3 +117,49 @@ class PipelineTests(TestCase):
 
     def test_summary_has_a_line_per_scenario_and_defense(self):
         self.assertEqual(len(summarize(self.rows).splitlines()), 4)
+
+    def test_summary_measures_simulated_time_to_first_blocked_attack(self):
+        start = datetime(2026, 1, 1)
+        outcomes = [
+            # seconds, is_attack, allowed
+            (1, False, False),
+            (3, True, True),
+            (6.5, True, False),
+            (10, True, False),
+            (11, False, True),
+        ]
+        rows = [
+            {
+                "scenario": "small",
+                "defense": defense,
+                "timestamp": start + timedelta(seconds=seconds),
+                "is_attack": is_attack,
+                "allowed": defense == "none" or allowed,
+                "sms_cost": 0.01,
+            }
+            for defense in ("device_count", "none")
+            for seconds, is_attack, allowed in reversed(outcomes)
+        ]
+
+        header, device_count, none = summarize(rows).splitlines()
+        self.assertIn("first detection (s)", header)
+        self.assertEqual(
+            device_count.split(),
+            ["small", "device_count", "66.67%", "50.00%", "3.50", "$0.02", "$0.03"],
+        )
+        self.assertEqual(
+            none.split(), ["small", "none", "0.00%", "0.00%", "N/A", "$0.05", "$0.00"]
+        )
+
+    def test_summary_reports_zero_latency_for_immediate_detection(self):
+        rows = [{
+            "scenario": "small",
+            "defense": "device_count",
+            "timestamp": datetime(2026, 1, 1),
+            "is_attack": True,
+            "allowed": False,
+            "sms_cost": 0.01,
+        }]
+
+        result = summarize(rows).splitlines()[1].split()
+        self.assertEqual(result[4], "0.00")

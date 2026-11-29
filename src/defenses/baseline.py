@@ -22,4 +22,6 @@ class DeviceCountDefense(Defense):
 
     def decide(self, req: OTPRequest) -> Decision:
         count = self._features.observe(req)["device_requests_1h"]
-        return Decision(allow=count < self._threshold, score=count, reason="device_requests_1h")
+        if count >= self._threshold:
+            return Decision(allow=False, score=count, reason="device_requests_1h")
+        return Decision(allow=True, score=count)

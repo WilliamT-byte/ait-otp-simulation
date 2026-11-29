@@ -1,6 +1,9 @@
 from unittest import TestCase
+from unittest.mock import patch
 
+from src.defenses.baseline import DeviceCountDefense, NoDefense
 from src.run import simulate, summarize
+from src.simulator.traffic import SMSGateway
 
 CONFIG = {
     "simulation": {"duration_hours": 2, "random_seed": 7},
@@ -38,7 +41,41 @@ class PipelineTests(TestCase):
             attempts = history.setdefault(row["device_id"], [])
             count = sum((row["timestamp"] - ts).total_seconds() < 3600 for ts in attempts)
             self.assertEqual(row["allowed"], count < 2)
+            self.assertEqual(row["reason"], "" if row["allowed"] else "device_requests_1h")
             attempts.append(row["timestamp"])
+
+    def test_device_count_uses_configured_threshold(self):
+        cfg = {**CONFIG, "defenses": ["device_count"], "device_count": {"threshold": 3}}
+        rows = simulate(cfg)
+        self.assertEqual({row["allowed"] for row in rows if row["score"] == 2}, {True})
+        self.assertEqual({row["allowed"] for row in rows if row["score"] == 3}, {False})
+
+    def test_replay_keeps_sends_and_observations_separate(self):
+        cfg = {**CONFIG, "defenses": ["none", "device_count"]}
+        gateways = []
+
+        def make_gateway(*args):
+            gateway = SMSGateway(*args)
+            gateways.append(gateway)
+            return gateway
+
+        with (
+            patch("src.run.SMSGateway", side_effect=make_gateway),
+            patch.object(NoDefense, "observe", autospec=True) as none_observe,
+            patch.object(DeviceCountDefense, "observe", autospec=True) as device_observe,
+        ):
+            rows = simulate(cfg)
+
+        self.assertEqual(len(gateways), 2)
+        self.assertGreater(gateways[0].sent, gateways[1].sent)
+        for name, gateway, observe in zip(cfg["defenses"], gateways, [none_observe, device_observe]):
+            allowed = [row for row in rows if row["defense"] == name and row["allowed"]]
+            self.assertEqual(gateway.sent, len(allowed))
+            self.assertAlmostEqual(gateway.total_cost, sum(row["sms_cost"] for row in allowed))
+            self.assertEqual(
+                [call.args[1].request_id for call in observe.call_args_list],
+                [row["request_id"] for row in allowed],
+            )
 
     def test_no_defense_allows_everything_and_costs_use_destination(self):
         none = [r for r in self.rows if r["defense"] == "none"]

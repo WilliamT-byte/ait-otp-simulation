@@ -103,7 +103,9 @@ All experiment settings live in the YAML file
 | `cost.sms_cost_per_country` | Per-destination-country SMS price, e.g. `{LV: 0.25}` |
 
 The `ml` defense trains on a separate simulated run (seed + 1000) of the
-same scenario, never on the traffic it is evaluated on.
+same scenario, never on the traffic it is evaluated on. For a comparison
+across unseen scenarios, see the
+[frozen-model replay](experiments/README.md#replay-with-a-frozen-model).
 
 ### Output columns (`results.csv`)
 

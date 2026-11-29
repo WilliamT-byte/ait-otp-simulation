@@ -37,6 +37,33 @@ print(result.random_forest.recall, result.device_rule.recall)
   budget. Test metrics are computed at those thresholds, so the test
   false-positive rate can differ from the validation budget.
 
+## Replay with a frozen model
+
+Before changing the traffic generators, save the fitted forest and both
+cutoffs once. This uses the same training and validation runs and the same
+1% validation false-positive budget as the default experiment.
+
+```sh
+python -m experiments.train_ml --save-calibration results/held-out-calibration.joblib
+```
+
+Keep that file for the comparison. Pass it to the held-out runner with
+the current config for a smoke test, then with the new scenario config
+when it is ready. Use only a calibration file you created or trust.
+
+```sh
+python -m experiments.evaluate_holdout \
+  --calibration results/held-out-calibration.joblib \
+  --config config/simulation_config.yaml --out results/held-out
+```
+
+The scenario config supplies the traffic, defenses, and SMS prices. Use a
+separate simulation seed (the default config's seed 42 works). When the
+config selects `ml` or `device_count`, their cutoffs come from the saved
+file. The runner resets request history for each scenario, prints the
+same summary as `src.run`, and writes `results.csv` to the output directory.
+Keep the calibration file and outputs in the ignored `results/` directory.
+
 ## First held-out results
 
 The default runner uses independent 24-hour runs for training, validation,

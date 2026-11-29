@@ -13,6 +13,7 @@ No real SMS is ever sent; see SMSGateway.
 
 import argparse
 import csv
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
@@ -102,14 +103,18 @@ def replay(
     return rows
 
 
-def simulate(cfg: dict) -> list[dict]:
+def simulate(
+    cfg: dict,
+    *,
+    defense_factory: Callable[[str, dict, dict], Defense] = build_defense,
+) -> list[dict]:
     seed = cfg["simulation"]["random_seed"]
     costs = cfg["cost"]
     rows = []
     for attack in cfg["attacks"]:
         requests = generate_traffic(cfg, attack, seed)
         defenses = [
-            (build_defense(name, cfg, attack), SMSGateway(
+            (defense_factory(name, cfg, attack), SMSGateway(
                 costs.get("sms_cost_per_country") or {}, costs["default_sms_cost"]
             ))
             for name in cfg["defenses"]

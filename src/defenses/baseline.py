@@ -16,7 +16,7 @@ class DeviceCountDefense(Defense):
 
     name = "device_count"
 
-    def __init__(self, threshold: int = 2) -> None:
+    def __init__(self, threshold: float = 2) -> None:
         self._threshold = threshold
         self._features = MLFeatureExtractor()
 

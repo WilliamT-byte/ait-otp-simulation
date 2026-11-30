@@ -12,16 +12,24 @@ legitimate_traffic:
 # every defense below. `type` picks the generator (see ATTACKS in src/run.py),
 # `name` labels it in results (defaults to type), and every other key is
 # passed to the generator as a keyword argument.
-# Same total volume, increasingly distributed:
+# Compare concentrated, distributed, and low-rate traffic. Each generator
+# also accepts timing_pattern (uniform, steady, or burst) where supported.
 attacks:
   - name: concentrated
     type: high_volume
     number_of_attackers: 10
     requests_per_attacker: 1000
+    timing_pattern: burst
+    burst_duration_fraction: 0.1
   - name: spread_out
-    type: high_volume
+    type: distributed
     number_of_attackers: 1000
     requests_per_attacker: 10
+  - name: low_and_slow
+    type: low_and_slow
+    number_of_attackers: 100
+    requests_per_attacker: 24
+    jitter_seconds: 30
 
 # Options: none, ml, device_count
 defenses: [none, ml, device_count]

@@ -19,7 +19,11 @@ from pathlib import Path
 import yaml
 
 from .defenses.baseline import DeviceCountDefense, NoDefense
-from .simulator.attacks import generate_high_volume_attack
+from .simulator.attacks import (
+    generate_distributed_attack,
+    generate_high_volume_attack,
+    generate_low_and_slow_attack,
+)
 from .simulator.legitimate import generate_legitimate_traffic
 from .simulator.traffic import RESULT_COLUMNS, Defense, OTPRequest, SMSGateway, merge
 from .simulator.users import generate_simulated_users
@@ -27,6 +31,8 @@ from .simulator.users import generate_simulated_users
 # Scenario `type` in the config -> generator. Add new attack generators here.
 ATTACKS = {
     "high_volume": generate_high_volume_attack,
+    "distributed": generate_distributed_attack,
+    "low_and_slow": generate_low_and_slow_attack,
 }
 
 TRAINING_SEED_OFFSET = 1000  # ML trains on a separate run, never on the test traffic

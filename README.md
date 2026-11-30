@@ -81,10 +81,12 @@ All experiment settings live in the YAML file
 | `legitimate_traffic.average_requests_per_user_per_day` | Mean initial OTP requests per legitimate user per day |
 | `legitimate_traffic.profile` | `legacy` by default. Set to `realistic` for busy hours, verification retries, and second devices. |
 | `attacks` | List of scenarios. `type` selects `high_volume`, `distributed`, or `low_and_slow`. `name` labels it in the results and defaults to `type`. The remaining keys configure the selected generator. |
-| `defenses` | Configurations to compare: `none`, `ml`, `device_count`, `rate_limit` |
+| `defenses` | Configurations to compare: `none`, `ml`, `device_count`, `rate_limit`, `risk_rules` |
 | `rate_limit.limits` | Configurable thresholds and windows by IP, account, device, and destination |
 | `device_count.threshold` | Block when the device has at least this many prior attempts in the last hour. Defaults to 2. Blocked attempts count toward future decisions. |
 | `ml.threshold` | Block when the Random Forest attack score is at or above this |
+| `risk_rules.cutoff` | Block when the risk score is at or above this. Defaults to 1.0 |
+| `risk_rules.rules.<signal>` | `threshold`, `window_seconds`, and `weight` for each enabled signal; see [Risk rules defense](#risk-rules-defense) |
 | `cost.default_sms_cost` | USD per SMS for destinations not listed below |
 | `cost.sms_cost_per_country` | Per-destination-country SMS price, e.g. `{LV: 0.25}` |
 
@@ -194,6 +196,49 @@ Request fields (`timestamp`, `user_id`, `device_id`, `ip_address`,
 `is_attack`, `request_id`) plus `scenario`, `defense`, `allowed`, `score`,
 `reason`, and `sms_cost` (price of that SMS; incurred only when `allowed`).
 For `device_count`, `score` is the number of prior attempts in the window.
+For `risk_rules`, `score` is the risk score and `reason` names the signal that
+contributed most to the block, e.g. `risk_rules:device`.
+
+### Risk rules defense
+
+`risk_rules` (`src/defenses/rules.py`, counts from `src/defenses/features.py`)
+combines several rolling counts into one score. For each enabled signal it
+counts prior attempts (allowed or blocked) that share the current request's
+value within `window_seconds`. It uses only fields available before the SMS
+is sent; labels and verification outcomes are never read. Each rule adds
+
+    weight * min(prior_count / threshold, 1)
+
+so it ramps up linearly and is capped at `weight`. The score is the sum, and
+the request is blocked when `score >= cutoff`. A rule whose weight is below
+the cutoff cannot block on its own. Ties for the top contributor go to the
+earlier signal in the table below.
+
+| Signal | Groups by | What it measures |
+| --- | --- | --- |
+| `ip` | `ip_address` | Bursts from one network source; many simulated legitimate users share an IP |
+| `device` | `device_id` | Repeated requests from one device |
+| `account` | `user_id` | Repeated requests for one account, whatever device or IP is used |
+| `destination` | `destination_id` | Repeated SMS to one phone number; shared numbers are legitimately busy |
+| `destination_country` | `destination_country` | Country-wide surges, e.g. pumping toward premium-rate ranges |
+| `geo_mismatch` | `ip_address`, cross-border only | Prior requests from this IP whose `destination_country` differs from `ip_country`; zero when the current request stays within one country |
+
+Omit a signal from `risk_rules.rules` to disable it. Every replay builds a new
+detector, so no history carries over between scenarios.
+
+**Calibrate on validation traffic** (a separate seed, never the evaluation
+run): the `cutoff`, each rule's `weight` and `threshold`, and the
+`window_seconds`, especially for the `ip` and `destination_country` rules,
+which depend on how many users share an IP or a country. The shipped values
+are starting points reasoned from the legitimate traffic model and have not
+been calibrated. In the legacy profile each legitimate user has one device,
+account, and destination, so those rules rise together and their partial
+contributions can reach the cutoff (3 requests in an hour by one user scores
+about 1.0). Without `simulation.shared_destinations_per_country`, attack
+destinations are unique per request, so the `destination` rule only adds
+score to legitimate users; calibrate it with pools enabled. Every simulated
+request currently has `ip_country == destination_country`, so `geo_mismatch`
+stays at zero until the traffic generators produce cross-border requests.
 
 ### Adding a component
 

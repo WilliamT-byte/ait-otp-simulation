@@ -31,11 +31,46 @@ attacks:
     requests_per_attacker: 24
     jitter_seconds: 30
 
-# Options: none, ml, device_count
-defenses: [none, ml, device_count]
+# Options: none, ml, device_count, rate_limit, risk_rules
+defenses: [none, ml, device_count, risk_rules]
 
 device_count:
   threshold: 2            # block after this many prior device attempts in one hour
+
+# Rule-based risk score (src/defenses/rules.py). Each rule counts prior
+# requests sharing the current request's value within window_seconds and adds
+# weight * min(count / threshold, 1). Block when the sum >= cutoff.
+# Starting values reasoned from legitimate traffic only; calibrate on
+# validation traffic (see README "Risk rules defense").
+risk_rules:
+  # Partial contributions add up: in the legacy profile without destination
+  # pools, device, account, and destination move together for each user.
+  cutoff: 1.0
+  rules:
+    ip:                    # ~39 legitimate users share each simulated IP
+      threshold: 10
+      window_seconds: 300
+      weight: 0.5
+    device:
+      threshold: 3
+      window_seconds: 3600
+      weight: 0.5
+    account:
+      threshold: 3
+      window_seconds: 3600
+      weight: 0.5
+    destination:           # meaningful with simulation.shared_destinations_per_country
+      threshold: 3
+      window_seconds: 3600
+      weight: 0.5
+    destination_country:   # whole-country volume; low weight so it only corroborates
+      threshold: 100
+      window_seconds: 300
+      weight: 0.25
+    geo_mismatch:          # prior cross-border requests from this IP
+      threshold: 3
+      window_seconds: 3600
+      weight: 0.5
 
 ml:
   threshold: 0.5           # block when Random Forest AIT score >= threshold

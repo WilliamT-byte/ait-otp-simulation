@@ -2,8 +2,8 @@ from datetime import datetime, timedelta
 from unittest import TestCase
 
 from experiments.ml_pipeline import choose_threshold, run_experiment
-from src.defenses.ml import MLDetector
-from src.simulator.traffic import OTPRequest
+from src.defenses.ml import FEATURE_NAMES, MLDefense, MLDetector
+from src.simulator.traffic import DecisionRequest, OTPRequest
 
 
 def traffic(attack_count):
@@ -43,6 +43,74 @@ class MLTrainingTests(TestCase):
 
         self.assertLess(quiet_score, busy_score)
         self.assertEqual(quiet_score, extra_fields_score)
+
+    def test_configured_feature_order_drives_detector_and_cache(self):
+        class FeatureExtractor:
+            def observe(self, request):
+                return {"first": request.timestamp.second, "second": 0}
+
+        requests = list(traffic(1))
+        defense = MLDefense.train(
+            requests,
+            feature_names=["second", "first"],
+            feature_extractor_factory=FeatureExtractor,
+            name="custom",
+        )
+
+        self.assertEqual(defense.name, "custom")
+        self.assertEqual(defense.detector.feature_names, ("second", "first"))
+        self.assertEqual(
+            defense.detector._matrix([{"first": 7, "second": 3}]).tolist(),
+            [[3, 7]],
+        )
+        quiet, busy = [defense.decide(req.for_decision()) for req in requests]
+        self.assertLess(quiet.score, busy.score)
+        self.assertEqual(set(defense._scores), {(0, 0), (0, 1)})
+
+    def test_training_and_replay_extractors_receive_decisions_with_fresh_history(self):
+        histories = []
+
+        class FeatureExtractor:
+            def __init__(self):
+                self.history = []
+                histories.append(self.history)
+
+            def observe(self, request):
+                count = len(self.history)
+                self.history.append(request)
+                return {"count": count}
+
+        requests = list(traffic(1))
+        defense = MLDefense.train(
+            requests,
+            feature_names=("count",),
+            feature_extractor_factory=FeatureExtractor,
+        )
+        replay = MLDefense(defense.detector, feature_extractor_factory=FeatureExtractor)
+        first = requests[0].for_decision()
+
+        self.assertEqual(defense.decide(first), replay.decide(first))
+        self.assertEqual(
+            histories, [[req.for_decision() for req in requests], [first], [first]]
+        )
+        for history in histories:
+            for request in history:
+                self.assertIs(type(request), DecisionRequest)
+                self.assertFalse(hasattr(request, "is_attack"))
+                self.assertFalse(hasattr(request, "verified"))
+
+    def test_detector_with_legacy_state_uses_default_features(self):
+        quiet = dict.fromkeys(FEATURE_NAMES, 0)
+        busy = dict.fromkeys(FEATURE_NAMES, 5)
+        detector = MLDetector()
+        detector.fit([quiet, busy], [False, True])
+        legacy = MLDetector.__new__(MLDetector)
+        legacy.__dict__["_model"] = detector._model
+
+        self.assertEqual(legacy.feature_names, FEATURE_NAMES)
+        self.assertEqual(
+            legacy.score([quiet, busy]).tolist(), detector.score([quiet, busy]).tolist()
+        )
 
     def test_runs_custom_traffic_with_fresh_history_for_each_split(self):
         result = run_experiment(

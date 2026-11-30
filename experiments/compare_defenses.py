@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from src.defenses.baseline import DeviceCountDefense, NoDefense, RateLimitDefense
-from src.defenses.ml import FEATURE_NAMES, MLDefense, MLDetector
+from src.defenses.ml import MLDefense, MLDetector
 from src.defenses.ml_features import MLFeatureExtractor
 from src.evaluation.metrics import summarize_rows
 from src.run import generate_traffic, load_config, scenario_name, simulate, write_results
@@ -144,7 +144,7 @@ def run_comparison(cfg: dict, out: Path) -> Path:
     metadata = {
         "source": _source_revision(),
         "configuration": cfg,
-        "feature_sets": {"ml": FEATURE_NAMES} if model is not None else {},
+        "feature_sets": {"ml": model.feature_names} if model is not None else {},
         "cutoffs": {
             name: {"mode": "allow_all"} if isinf(cutoff) else {"mode": "threshold", "value": cutoff}
             for name, cutoff in cutoffs.items()

@@ -55,6 +55,19 @@ charges avoided, remaining attack charges, and legitimate charges avoided
 separately. This experiment uses a different calibration protocol from the
 report's historical frozen-model replay below.
 
+Generate the comparison figure and a summary across seeds with the optional
+plotting dependencies.
+
+```sh
+python -m pip install -r requirements-viz.txt
+python -m experiments.plot_results results/baseline-comparison/metrics.csv \
+  --out results/baseline-comparison/charts
+```
+
+The figure shows each seed's recall and false-positive rate alongside the
+mean and range. The summary CSV reports how many seeds detected an attack
+and summarizes time to first block for those seeds.
+
 ## Plug in another scenario
 
 `train_ml.py` supplies the current high-volume traffic. Scenario scripts can

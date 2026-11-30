@@ -21,19 +21,17 @@ Adriana Long, Yuqing Cao, and William Tschirhart\par}
 \end{titlepage}
 
 \begin{abstract}
-Artificially inflated traffic (AIT) can trigger billable SMS verification
-messages, while blocking legitimate requests can prevent users from signing
-in. We built an offline simulator to compare a device-count rate limit and a
-Random Forest against a no-defense control. We replayed the same legitimate
-traffic alongside three synthetic attack workloads and kept the model and
-thresholds fixed after calibration on concentrated traffic. Both defenses
-blocked 99.80\% of concentrated attack requests and avoided \$74.85 in
-simulated attack charges. On spread-out traffic, the device rule blocked
-5.07\% of attack requests and the forest blocked 1.23\%. The forest blocked
-0.10\% of legitimate requests in every workload, compared with 0.33\% for
-the device rule. Neither defense blocked any low-and-slow attack requests.
-In a separate five-seed benchmark with busy hours and retries, the forest
-blocked one of 50,000 spread-out requests and both rate limits blocked 242.
+Artificially inflated traffic (AIT) triggers billable SMS verification
+messages, while blocking legitimate requests can disrupt sign-in. We built
+an offline simulator that compares pre-send defenses on identical synthetic
+request streams. In a six-configuration comparison held out by seed, both
+Random Forests achieved at least 99.7\% mean recall on concentrated traffic. Adding account, destination, and destination-country counts raised
+mean spread-out recall from 0.002\% to 16.022\% and low-and-slow recall from
+zero to 29.092\%. The expanded forest exceeded 1\% false positives in five
+of 15 held-out workload/seed pairs after calibration under a 1\% pooled
+validation budget. A separate fixed-threshold replay found that realistic
+legitimate traffic raised the device rule's false-positive rate from
+0.33\% to 2.31\%.
 \end{abstract}
 
 \section{Introduction}
@@ -52,7 +50,7 @@ number of sources repeatedly request codes. That signal can weaken when the
 same volume is spread across many sources. Huh et al. studied this problem
 using 9.4 million operational SMS request logs and evaluated a detector that
 combined request attributes, entity history, and country-level traffic
-signals~\cite{huh2025}. We focus on a controlled comparison of two defenses
+signals~\cite{huh2025}. We focus on a controlled comparison of pre-send defenses
 that use short-term request history.
 
 We built an offline simulator that replays labeled synthetic OTP requests in
@@ -109,10 +107,10 @@ with the label, decision, score, and price the message would have cost if sent.
 
 The no-defense control allows every request and establishes the cost of sending
 all messages. The device-count rule blocks a request when the number of prior
-attempts from the same device in the previous hour reaches a threshold. In
-the frozen-model comparison, the cutoff was two. We used scikit-learn's implementation of
-Breiman's Random Forest~\cite{breiman2001} with 100 trees. It scores each request
-using two rolling counts, one for the same IP
+attempts from the same device in the previous hour reaches a threshold. The
+single-seed comparisons use a cutoff of two. We used scikit-learn's
+implementation of Breiman's Random Forest~\cite{breiman2001} with 100 trees.
+It scores each request using two rolling counts, one for the same IP
 address over the previous five minutes and one for the same device over the
 previous hour. It blocks a request when its AIT score reaches the cutoff.
 
@@ -139,6 +137,8 @@ workload adds 10,000 artificial requests from 1,000 sources at uniformly
 sampled times across the day. The \emph{low-and-slow} workload adds 2,400
 artificial requests from 100 sources at roughly hourly intervals. The
 simulator charges a flat \$0.0075 per allowed message.
+Section~\ref{sec:realism} compares the legacy and realistic legitimate
+traffic profiles on the concentrated and spread-out workloads.
 
 \subsection{Training and Calibration}
 
@@ -153,14 +153,24 @@ replays use that calibration, with fresh request histories for each
 workload. The repository identifies the code revisions for calibration and
 evaluation~\cite{simulator}.
 
+The expanded comparison uses the same two-attempt realistic profile as the
+five-seed benchmark and a shared pool of 100 synthetic destinations per
+country. It adds a weighted risk rule and an expanded forest. Both forests
+use the same training rows and model seed 42. The expanded model adds
+one-hour account and destination counts and five-minute destination-country
+counts, computed before sending. We fit models on base seed 100, choose
+cutoffs under a 1\% pooled validation false-positive budget on seed 200,
+and freeze them for seeds 300 through 700 in steps of 100. All three
+workload families appear in every split.
+
 \subsection{Metrics}
 
 Attack recall is the fraction of labeled attack requests blocked. The
 false-positive rate is the fraction of legitimate requests blocked. Time to
 first detection is the elapsed simulated time from the first attack request
 to the first blocked attack request. We report it as N/A if the defense
-blocks none. SMS cost sums the prices of allowed requests. Attack cost
-avoided sums the prices of blocked artificial requests.
+blocks none. SMS cost sums the prices of allowed requests. Attack and legitimate charges
+avoided sum the prices of blocked requests in their respective classes.
 
 \section{Results and Discussion}
 
@@ -223,15 +233,68 @@ each configuration. The two defenses still blocked legitimate requests.
 Those blocks account for the full reduction in total SMS cost relative to
 the control.
 
+\subsection{Realistic Legitimate Traffic}
+\label{sec:realism}
+
+The legacy generator draws countries uniformly. The realistic generator
+assigns 40\% of the country-selection probability to the United States
+and schedules sessions with late-morning and evening peaks in local time.
+It simulates successful verification with probability 0.9 per attempt.
+After a failure, a user retries with probability 0.8, after 30 seconds plus
+an exponential delay with mean 60 seconds. In this comparison we allowed up to three
+attempts per session. Thirty percent of users have a second device and use
+it for 30\% of their sessions. Users average two initial sessions per day.
+
+We compared the legacy and realistic profiles using the simulation
+configuration at revision \texttt{ce5c84e} and evaluation seed 42.
+Both profiles replayed identical attack streams.
+Each forest was trained on a separate run of its own workload and profile
+at seed 1042 and used a score cutoff of 0.5. The legacy profile produced
+19,869 legitimate requests. The realistic profile produced 21,532, of which
+2,166 (10.1\%) had a simulated verification failure.
+
+\begin{table}[!t]
+\centering
+\caption{Scenario-matched results for the legacy and realistic legitimate
+profiles, with 10,000 attack requests per workload.}
+\label{tab:realism}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\hline
+& \multicolumn{2}{c}{\textbf{Attack recall}} &
+\multicolumn{2}{c}{\textbf{False-positive rate}} \\
+\textbf{Defense} & Legacy & Realistic & Legacy & Realistic \\
+\hline
+\multicolumn{5}{@{}l}{\emph{Concentrated}} \\
+Device-count rule & 99.80\% & 99.80\% & 0.33\% & 2.31\% \\
+Matched forest    & 99.80\% & 99.70\% & 0.03\% & 0.03\% \\
+\hline
+\multicolumn{5}{@{}l}{\emph{Spread out}} \\
+Device-count rule & 5.07\%  & 5.07\%  & 0.33\% & 2.31\% \\
+Matched forest    & 28.99\% & 28.19\% & 5.48\% & 5.80\% \\
+\hline
+\end{tabular}
+\end{table}
+
+In Table~\ref{tab:realism}, the realistic profile raised the device rule's
+legitimate blocks from 65 to 498 per workload. Of those blocks, 280
+occurred within ten minutes of a simulated verification failure by the
+same user. This timing overlap does not establish that those blocks were
+retries. The matched forest's false-positive rate changed little.
+The additional legitimate requests raised the no-defense cost from
+\$224.02 to \$236.49 per workload.
+
 \subsection{Five-Seed Traffic Profile Comparison}
 
-We ran a second benchmark with a configurable rate limiter alongside the
+We ran a separate benchmark with a configurable rate limiter alongside the
 device rule, forest, and no-defense control. We evaluated a legacy profile
 and a realistic profile with local busy hours, failed-verification retries,
 weighted countries, and optional second devices. Each pair of runs used
-identical attack requests. For each profile, we fit the forest on base
+identical attack requests. The realistic profile here allowed two attempts
+per session. For each profile, we fit the forest on base
 seed 100 and selected cutoffs for the three active defenses on seed 200,
-using a 1\% validation false-positive budget. We held them fixed on seeds
+using a 1\% pooled validation false-positive budget. We held them fixed on seeds
 300, 400, 500, 600, and 700. All three workloads appeared in every split.
 The legacy run used revision \texttt{5cea549} and the realistic run used
 \texttt{ce5c84e}~\cite{simulator}.
@@ -246,24 +309,68 @@ identical decisions, with 4.92\% mean spread-out recall and a 0.32\%
 mean legitimate block rate. The comparison includes retraining and
 recalibration for each profile.
 
+\subsection{Expanded Defense Comparison}
+
+\begin{table}[!t]
+\centering
+\caption{Expanded run mean attack recall across five held-out seeds
+and maximum false-positive rate (FPR) across all 15 workload/seed pairs.
+All values are percentages.}
+\label{tab:expanded}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\hline
+Defense & Conc. & Spread & Low/slow & Max FPR \\
+\hline
+None & 0 & 0 & 0 & 0 \\
+Device count & 99.700 & 0.484 & 0 & 0.206 \\
+Configurable limits & 99.300 & 0.100 & 0.033 & 1.570 \\
+Risk rules & 99.650 & 0.500 & 0 & 1.112 \\
+Two-feature forest & 99.700 & 0.002 & 0 & 0.023 \\
+Expanded forest & 99.784 & 16.022 & 29.092 & 1.258 \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:expanded} shows that the expanded forest caught more
+spread-out and low-and-slow requests than every other defense. Its pooled
+validation false-positive rate was 0.986\%, compared with 0.009\% for the
+two-feature model. On held-out traffic the expanded model exceeded 1\%
+on spread-out seeds 300, 400, 500, and 600 and low-and-slow seed 400.
+Configurable limits exceeded 1\% on concentrated seeds 300, 500, and
+700. Risk rules exceeded it on concentrated seeds 400 and 500 and
+spread-out seeds 400, 500, and 600. The run used revision
+\texttt{b3ead6c}~\cite{simulator}.
+
+Over the 15 held-out replays, the expanded forest incurred \$2,791.82 in
+SMS charges, avoided \$460.46 in attack charges, and avoided \$24.73 in
+legitimate charges. For the two-feature forest those totals were
+\$2,902.69, \$373.88, and \$0.43, respectively.
+
 \section{Limitations}
 
-The measured rates reflect the traffic generators. In the legacy profile,
-legitimate users have one device each, share a pool of IP addresses, and
-make requests at uniformly sampled times. Each artificial source uses a
-distinct device and IP key in both profiles.
-These choices affect how often identifiers recur, which directly shapes the
-rolling counts used by both defenses. Request rates and false-positive
-rates may differ under realistic shifts in user activity, retries, and
-shared network addresses.
+The measured rates reflect the traffic generators. Legacy users have one
+device each and make requests at uniformly sampled times. The realistic
+profile's activity curve and retry probabilities are modeling assumptions.
+Users in both profiles stay in their assigned country and share the same
+synthetic IP pool. Each artificial source uses a distinct device and IP
+key. These choices shape how often identifiers recur and therefore affect
+the rolling counts used by the defenses.
 
-The frozen-model evaluation used one test seed. The five-seed benchmark
+The frozen-model evaluation used one test seed and the legacy legitimate
+profile. The five-seed benchmark
 measures new draws from the same workload generators. The workloads vary
 both timing and source concentration. The low-and-slow
 workload also changes total attack volume. A separate controlled experiment
 would be needed to estimate the effect of any one factor. The replay fixes
 all attempted requests in advance, so it does not measure how users or
 attackers respond to blocks.
+
+The expanded run uses fixed synthetic destination pools. The comparison
+measures the added feature set with independently selected cutoffs under a
+common budget. A comparison at matched realized false-positive rates or
+with feature ablations would help isolate the source of the gains.
 
 The cost figures cover modeled SMS charges at a flat per-message price.
 Estimating operational impact would also require carrier pricing, the cost
@@ -272,22 +379,14 @@ legitimate blocks.
 
 \section{Conclusion and Future Work}
 
-The simulator compared pre-send OTP defenses on identical request streams
-with fixed calibration. Both defenses caught nearly all concentrated
-attack requests, few spread-out requests, and none in the low-and-slow
-workload. The forest blocked fewer legitimate requests, while the device
-rule caught more of the spread-out attack requests. Here, a strong result
-on concentrated traffic gave little indication of what either defense
-would block in the other workloads.
+The simulator showed that recent per-device counts caught most concentrated
+traffic in the synthetic replay. Adding account and destination history to
+the forest improved spread-out and low-and-slow recall at the cost of more
+legitimate blocks. The held-out results also show why a pooled validation
+budget should be checked separately by workload. Future work could hold
+out entire workload families, vary destination sharing, and measure how
+users and attackers respond to blocking.
 
-The five-seed comparison also showed low spread-out recall under the
-realistic legitimate profile. Future experiments could vary timing or
-source concentration while holding other factors fixed. We would also
-compare current per-source counts with aggregate signals, such as
-destination-region request volume, and test whether those signals improve
-attack recall at a common validation false-positive budget.
-
-\newpage
 \begin{thebibliography}{9}
 \raggedright
 

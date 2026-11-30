@@ -1,0 +1,165 @@
+{
+  "source": {
+    "revision": "b3ead6c895b442077559e99586666e6941944ae9",
+    "dirty": false
+  },
+  "configuration": {
+    "simulation": {
+      "duration_hours": 24,
+      "random_seed": 42,
+      "shared_destinations_per_country": 100
+    },
+    "users": {
+      "number": 10000
+    },
+    "legitimate_traffic": {
+      "profile": "realistic",
+      "average_requests_per_user_per_day": 2
+    },
+    "attacks": [
+      {
+        "name": "concentrated",
+        "type": "high_volume",
+        "number_of_attackers": 10,
+        "requests_per_attacker": 1000,
+        "timing_pattern": "burst",
+        "burst_duration_fraction": 0.1
+      },
+      {
+        "name": "spread_out",
+        "type": "distributed",
+        "number_of_attackers": 1000,
+        "requests_per_attacker": 10
+      },
+      {
+        "name": "low_and_slow",
+        "type": "low_and_slow",
+        "number_of_attackers": 100,
+        "requests_per_attacker": 24,
+        "jitter_seconds": 30
+      }
+    ],
+    "defenses": [
+      "none",
+      "device_count",
+      "rate_limit",
+      "risk_rules",
+      "ml",
+      "ml_expanded"
+    ],
+    "rate_limit": {
+      "limits": {
+        "ip": {
+          "threshold": 20,
+          "window_seconds": 300
+        },
+        "account": {
+          "threshold": 4,
+          "window_seconds": 3600
+        },
+        "device": {
+          "threshold": 2,
+          "window_seconds": 3600
+        },
+        "destination": {
+          "threshold": 4,
+          "window_seconds": 3600
+        }
+      }
+    },
+    "risk_rules": {
+      "cutoff": 1.0,
+      "rules": {
+        "ip": {
+          "threshold": 10,
+          "window_seconds": 300,
+          "weight": 0.5
+        },
+        "device": {
+          "threshold": 3,
+          "window_seconds": 3600,
+          "weight": 0.5
+        },
+        "account": {
+          "threshold": 3,
+          "window_seconds": 3600,
+          "weight": 0.5
+        },
+        "destination": {
+          "threshold": 3,
+          "window_seconds": 3600,
+          "weight": 0.5
+        },
+        "destination_country": {
+          "threshold": 100,
+          "window_seconds": 300,
+          "weight": 0.25
+        },
+        "geo_mismatch": {
+          "threshold": 3,
+          "window_seconds": 3600,
+          "weight": 0.5
+        }
+      }
+    },
+    "experiment": {
+      "training_seed": 100,
+      "validation_seed": 200,
+      "evaluation_seeds": [
+        300,
+        400,
+        500,
+        600,
+        700
+      ],
+      "model_seed": 42,
+      "max_validation_fpr": 0.01
+    },
+    "cost": {
+      "default_sms_cost": 0.0075,
+      "sms_cost_per_country": {}
+    }
+  },
+  "feature_sets": {
+    "ml": [
+      "ip_requests_5min",
+      "device_requests_1h"
+    ],
+    "ml_expanded": [
+      "ip",
+      "device",
+      "account",
+      "destination",
+      "destination_country"
+    ]
+  },
+  "cutoffs": {
+    "device_count": {
+      "mode": "threshold",
+      "value": 3.0
+    },
+    "rate_limit": {
+      "mode": "threshold",
+      "value": 3.25
+    },
+    "risk_rules": {
+      "mode": "threshold",
+      "value": 1.256666667
+    },
+    "ml": {
+      "mode": "threshold",
+      "value": 0.6293209870680763
+    },
+    "ml_expanded": {
+      "mode": "threshold",
+      "value": 0.6099898745045804
+    }
+  },
+  "validation_false_positive_rates": {
+    "device_count": 0.001477309450163889,
+    "rate_limit": 0.006263176523090655,
+    "risk_rules": 0.009802563747441638,
+    "ml": 9.233184063524306e-05,
+    "ml_expanded": 0.009864118307865134
+  }
+}

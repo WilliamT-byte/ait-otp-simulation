@@ -121,9 +121,15 @@ existing results.
 
 ## Compare risk rules and both forests
 
+Install the ML and plotting dependencies from the repository root.
+Use a fresh output directory for each repeat.
+
 ```sh
+python -m pip install -r requirements.txt -r requirements-ml.txt -r requirements-viz.txt
 python -m experiments.compare_defenses \
   --config config/expanded_comparison.yaml --out results/expanded-comparison
+python -m experiments.plot_results results/expanded-comparison/metrics.csv \
+  --out results/expanded-comparison/charts
 ```
 
 The expanded comparison runs no defense, device count, configurable rate
@@ -136,12 +142,33 @@ request history for feature extraction during both fitting and replay.
 The generators currently assign matching IP and destination countries, so
 the optional cross-border rule has no effect on this experiment.
 
-Both forests train on base seed 100 with model seed 42. All active
-configurations calibrate against the same 1% false-positive budget on
-seed 200. The runner holds the chosen cutoffs fixed across evaluation
-seeds 300, 400, 500, 600, and 700. Each split includes all three workloads.
-The validation budget sets the cutoff. Report the observed evaluation
-false-positive rate separately.
+The realistic generator allows at most two attempts per session. Both
+forests train on base seed 100 with model seed 42. All active configurations
+select cutoffs under a 1% **pooled validation** false-positive budget on base
+seed 200. Those cutoffs stay fixed for base seeds 300, 400, 500, 600, and
+700. All three workload families appear in each split.
+
+The [published run](results/expanded/run.json) came from clean revision
+`b3ead6c`. Its [90 metric rows](results/expanded/metrics.csv) were verified
+against 2,621,598 replay decisions. The [summary](results/expanded/summary.csv)
+and [chart](results/expanded/recall-and-false-positives.png) report means and
+ranges across five seeds. The two-feature forest's held-out false-positive
+rates ranged from 0.009% to 0.023%, and the expanded forest's ranged from
+0.852% to 1.258%. All held-out rates above 1% are listed below.
+
+| Defense | Workload | Base seed and false-positive rate |
+| --- | --- | --- |
+| Configurable limits | Concentrated | 300 (1.570%), 500 (1.157%), 700 (1.082%) |
+| Risk rules | Concentrated | 400 (1.015%), 500 (1.043%) |
+| Risk rules | Spread out | 400 (1.043%), 500 (1.112%), 600 (1.022%) |
+| Expanded forest | Spread out | 300 (1.197%), 400 (1.132%), 500 (1.258%), 600 (1.202%) |
+| Expanded forest | Low and slow | 400 (1.034%) |
+
+Across all 15 workload/seed pairs, the expanded forest incurred $2,791.82
+in simulated SMS charges, avoided $460.46 in attack charges, and avoided
+$24.73 in legitimate charges. The two-feature forest incurred $2,902.69,
+avoided $373.88 in attack charges, and avoided $0.43 in legitimate
+charges. Avoided legitimate charges correspond to blocked legitimate requests.
 
 ## Plug in another scenario
 

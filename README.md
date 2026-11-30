@@ -174,6 +174,17 @@ legacy profile, all three active configurations had the same decisions,
 with mean spread-out recall of 4.92% and a legitimate block rate of 0.32%.
 These comparisons include recalibration for each profile.
 
+The [expanded benchmark](experiments/README.md#compare-risk-rules-and-both-forests)
+compares six configurations on the same five held-out seeds. Adding account,
+destination, and destination-country counts increased the forest's mean recall
+from 0.002% to 16.022% on spread-out traffic and from 0% to 29.092% on
+low-and-slow traffic. The expanded forest exceeded 1% false positives on
+five of 15 held-out workload/seed pairs under a 1% pooled validation budget.
+See the [seed metrics](experiments/results/expanded/metrics.csv),
+[summary](experiments/results/expanded/summary.csv),
+[chart](experiments/results/expanded/recall-and-false-positives.png), and
+[run settings](experiments/results/expanded/run.json).
+
 Published benchmark summaries and run settings are available for the
 [legacy profile](experiments/results/legacy) and
 [realistic profile](experiments/results/realistic). Each directory includes

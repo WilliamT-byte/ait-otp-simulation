@@ -1,0 +1,83 @@
+simulation:
+  duration_hours: 24
+  random_seed: 42
+  shared_destinations_per_country: 100
+
+users:
+  number: 10000
+
+legitimate_traffic:
+  profile: realistic
+  average_requests_per_user_per_day: 2
+
+attacks:
+  - name: concentrated
+    type: high_volume
+    number_of_attackers: 10
+    requests_per_attacker: 1000
+    timing_pattern: burst
+    burst_duration_fraction: 0.1
+  - name: spread_out
+    type: distributed
+    number_of_attackers: 1000
+    requests_per_attacker: 10
+  - name: low_and_slow
+    type: low_and_slow
+    number_of_attackers: 100
+    requests_per_attacker: 24
+    jitter_seconds: 30
+
+defenses: [none, device_count, rate_limit, risk_rules, ml, ml_expanded]
+
+rate_limit:
+  limits:
+    ip: {threshold: 20, window_seconds: 300}
+    account: {threshold: 4, window_seconds: 3600}
+    device: {threshold: 2, window_seconds: 3600}
+    destination: {threshold: 4, window_seconds: 3600}
+
+# Rule-based risk score (src/defenses/rules.py). Each rule counts prior
+# requests sharing the current request's value within window_seconds and adds
+# weight * min(count / threshold, 1). Block when the sum >= cutoff.
+# Starting values reasoned from legitimate traffic only; calibrate on
+# validation traffic (see README "Risk rules defense").
+risk_rules:
+  # Partial contributions add up: in the legacy profile without destination
+  # pools, device, account, and destination move together for each user.
+  cutoff: 1.0
+  rules:
+    ip:                    # ~39 legitimate users share each simulated IP
+      threshold: 10
+      window_seconds: 300
+      weight: 0.5
+    device:
+      threshold: 3
+      window_seconds: 3600
+      weight: 0.5
+    account:
+      threshold: 3
+      window_seconds: 3600
+      weight: 0.5
+    destination:           # meaningful with simulation.shared_destinations_per_country
+      threshold: 3
+      window_seconds: 3600
+      weight: 0.5
+    destination_country:   # whole-country volume; low weight so it only corroborates
+      threshold: 100
+      window_seconds: 300
+      weight: 0.25
+    geo_mismatch:          # prior cross-border requests from this IP
+      threshold: 3
+      window_seconds: 3600
+      weight: 0.5
+
+experiment:
+  training_seed: 100
+  validation_seed: 200
+  evaluation_seeds: [300, 400, 500, 600, 700]
+  model_seed: 42
+  max_validation_fpr: 0.01
+
+cost:
+  default_sms_cost: 0.0075
+  sms_cost_per_country: {}

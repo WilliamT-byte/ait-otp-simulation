@@ -4,13 +4,17 @@ import argparse
 import csv
 import json
 import subprocess
+from datetime import timedelta
+from functools import partial
 from math import isinf
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from src.defenses.baseline import DeviceCountDefense, NoDefense, RateLimitDefense
-from src.defenses.ml import MLDefense, MLDetector
+from src.defenses.features import RequestHistory
+from src.defenses.ml import FEATURE_NAMES, MLDefense, MLDetector
 from src.defenses.ml_features import MLFeatureExtractor
+from src.defenses.rules import RiskRulesDefense
 from src.evaluation.metrics import summarize_rows
 from src.run import generate_traffic, load_config, scenario_name, simulate, write_results
 from src.simulator.traffic import Defense
@@ -18,7 +22,18 @@ from src.simulator.traffic import Defense
 from .ml_pipeline import choose_threshold
 
 
-_SUPPORTED_DEFENSES = {"none", "device_count", "rate_limit", "ml"}
+_EXPANDED_WINDOWS = {
+    "ip": timedelta(seconds=300),
+    "device": timedelta(seconds=3600),
+    "account": timedelta(seconds=3600),
+    "destination": timedelta(seconds=3600),
+    "destination_country": timedelta(seconds=300),
+}
+_ML_CONFIGURATIONS = {
+    "ml": (FEATURE_NAMES, MLFeatureExtractor),
+    "ml_expanded": (tuple(_EXPANDED_WINDOWS), partial(RequestHistory, _EXPANDED_WINDOWS)),
+}
+_SUPPORTED_DEFENSES = {"none", "device_count", "rate_limit", "risk_rules", *_ML_CONFIGURATIONS}
 _METRICS = (
     "true_positives", "false_positives", "false_negatives", "true_negatives",
     "precision", "recall", "false_positive_rate", "f1", "first_detection_seconds",
@@ -60,22 +75,32 @@ def _with_seed(cfg: dict, seed: int) -> dict:
     return {**cfg, "simulation": {**cfg["simulation"], "random_seed": seed}}
 
 
-def _fit_forest(cfg: dict) -> MLDetector:
+def _fit_forests(cfg: dict) -> dict[str, MLDetector]:
     experiment = cfg["experiment"]
+    models = {
+        name: MLDetector(seed=experiment["model_seed"], feature_names=_ML_CONFIGURATIONS[name][0])
+        for name in cfg["defenses"] if name in _ML_CONFIGURATIONS
+    }
+    if not models:
+        return models
+
     seed = experiment["training_seed"]
     training = _with_seed(cfg, seed)
-    features, labels = [], []
+    features = {name: [] for name in models}
+    labels = []
     for scenario in training["attacks"]:
-        extractor = MLFeatureExtractor()
+        extractors = {name: _ML_CONFIGURATIONS[name][1]() for name in models}
         for request in generate_traffic(training, scenario, seed):
-            features.append(extractor.observe(request.for_decision()))
+            decision_request = request.for_decision()
+            for name, extractor in extractors.items():
+                features[name].append(extractor.observe(decision_request))
             labels.append(request.is_attack)
-    model = MLDetector(seed=experiment["model_seed"])
-    model.fit(features, labels)
-    return model
+    for name, model in models.items():
+        model.fit(features[name], labels)
+    return models
 
 
-def _defense_factory(model: MLDetector | None, cutoffs: dict[str, float]):
+def _defense_factory(models: dict[str, MLDetector], cutoffs: dict[str, float]):
     def build(name: str, cfg: dict, _scenario: dict) -> Defense:
         if name == "none":
             return NoDefense()
@@ -84,21 +109,28 @@ def _defense_factory(model: MLDetector | None, cutoffs: dict[str, float]):
             return DeviceCountDefense(threshold=cutoff)
         if name == "rate_limit":
             return RateLimitDefense.from_config(cfg.get("rate_limit"), cutoff=cutoff)
-        if name == "ml" and model is not None:
-            return MLDefense(model, threshold=cutoff)
+        if name == "risk_rules":
+            return RiskRulesDefense.from_config(cfg.get("risk_rules"), cutoff=cutoff)
+        if name in models:
+            return MLDefense(
+                models[name],
+                threshold=cutoff,
+                feature_extractor_factory=_ML_CONFIGURATIONS[name][1],
+                name=name,
+            )
         raise ValueError(f"No calibrated defense for {name!r}")
 
     return build
 
 
-def _calibrate(cfg: dict, model: MLDetector | None) -> tuple[dict[str, float], dict[str, float]]:
+def _calibrate(cfg: dict, models: dict[str, MLDetector]) -> tuple[dict[str, float], dict[str, float]]:
     experiment = cfg["experiment"]
     active = [name for name in cfg["defenses"] if name != "none"]
     pairs = {name: ([], []) for name in active}
     if not pairs:
         return {}, {}
     validation = _with_seed(cfg, experiment["validation_seed"])
-    allow_all = _defense_factory(model, dict.fromkeys(active, float("inf")))
+    allow_all = _defense_factory(models, dict.fromkeys(active, float("inf")))
     for row in simulate(validation, defense_factory=allow_all):
         if row["defense"] in pairs:
             labels, scores = pairs[row["defense"]]
@@ -137,14 +169,14 @@ def run_comparison(cfg: dict, out: Path) -> Path:
     out = Path(out)
     if out.exists():
         raise FileExistsError(f"Comparison output already exists: {out}")
-    model = _fit_forest(cfg) if "ml" in cfg["defenses"] else None
-    cutoffs, validation_fpr = _calibrate(cfg, model)
-    build = _defense_factory(model, cutoffs)
+    models = _fit_forests(cfg)
+    cutoffs, validation_fpr = _calibrate(cfg, models)
+    build = _defense_factory(models, cutoffs)
 
     metadata = {
         "source": _source_revision(),
         "configuration": cfg,
-        "feature_sets": {"ml": model.feature_names} if model is not None else {},
+        "feature_sets": {name: model.feature_names for name, model in models.items()},
         "cutoffs": {
             name: {"mode": "allow_all"} if isinf(cutoff) else {"mode": "threshold", "value": cutoff}
             for name, cutoff in cutoffs.items()

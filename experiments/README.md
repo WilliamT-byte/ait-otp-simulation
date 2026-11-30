@@ -119,6 +119,30 @@ prices, and request timing still apply. Use a separate output directory and
 record the pool size for any comparison. Omit the setting to reproduce
 existing results.
 
+## Compare risk rules and both forests
+
+```sh
+python -m experiments.compare_defenses \
+  --config config/expanded_comparison.yaml --out results/expanded-comparison
+```
+
+The expanded comparison runs no defense, device count, configurable rate
+limits, Jonah's risk rules, and two Random Forests on the same requests.
+It uses the realistic legitimate profile and 100 shared synthetic
+destinations per country. The original forest uses prior IP and device
+counts. The expanded forest adds account and destination counts over one
+hour and destination-country counts over five minutes. It uses Jonah's
+request history for feature extraction during both fitting and replay.
+The generators currently assign matching IP and destination countries, so
+the optional cross-border rule has no effect on this experiment.
+
+Both forests train on base seed 100 with model seed 42. All active
+configurations calibrate against the same 1% false-positive budget on
+seed 200. The runner holds the chosen cutoffs fixed across evaluation
+seeds 300, 400, 500, 600, and 700. Each split includes all three workloads.
+The validation budget sets the cutoff. Report the observed evaluation
+false-positive rate separately.
+
 ## Plug in another scenario
 
 `train_ml.py` supplies the current high-volume traffic. Scenario scripts can

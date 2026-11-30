@@ -79,6 +79,58 @@ class ComparisonTests(TestCase):
                 (out / "seed-400" / "results.csv").read_bytes(),
             )
 
+    def test_expanded_comparison_calibrates_and_replays_all_six_defenses(self):
+        cfg = configuration()
+        cfg["defenses"] += ["risk_rules", "ml_expanded"]
+        cfg["risk_rules"] = {
+            "cutoff": 10,
+            "rules": {"device": {"threshold": 25, "window_seconds": 3600, "weight": 1}},
+        }
+        original_fit = MLDetector.fit
+        with TemporaryDirectory() as directory:
+            out = Path(directory) / "comparison"
+            with patch.object(MLDetector, "fit", autospec=True, side_effect=original_fit) as fit:
+                run_comparison(cfg, out)
+            fitted_features = [call.args[0].feature_names for call in fit.call_args_list]
+            self.assertCountEqual(fitted_features, [
+                ("ip_requests_5min", "device_requests_1h"),
+                ("ip", "device", "account", "destination", "destination_country"),
+            ])
+            self.assertEqual(fit.call_args_list[0].args[2], fit.call_args_list[1].args[2])
+
+            metadata = json.loads((out / "run.json").read_text())
+            self.assertEqual(metadata["feature_sets"], {
+                "ml": ["ip_requests_5min", "device_requests_1h"],
+                "ml_expanded": ["ip", "device", "account", "destination", "destination_country"],
+            })
+            self.assertEqual(set(metadata["cutoffs"]), set(cfg["defenses"]) - {"none"})
+            self.assertEqual(
+                set(metadata["validation_false_positive_rates"]), set(metadata["cutoffs"])
+            )
+            self.assertTrue(all(
+                rate <= 0.01 for rate in metadata["validation_false_positive_rates"].values()
+            ))
+
+            metrics = read_rows(out / "metrics.csv")
+            self.assertCountEqual(
+                [(row["seed"], row["scenario"], row["defense"]) for row in metrics],
+                [(str(seed), scenario, defense)
+                 for seed in (300, 400)
+                 for scenario in ("small", "repeat")
+                 for defense in cfg["defenses"]],
+            )
+            for seed in (300, 400):
+                events = read_rows(out / f"seed-{seed}" / "results.csv")
+                for defense in ("risk_rules", "ml_expanded"):
+                    rows = [row for row in events if row["defense"] == defense]
+                    first = [dict(row, scenario="repeat") for row in rows if row["scenario"] == "small"]
+                    repeat = [row for row in rows if row["scenario"] == "repeat"]
+                    self.assertEqual(first, repeat)
+                    cutoff = metadata["cutoffs"][defense]
+                    self.assertTrue(any(row["allowed"] == "False" for row in rows))
+                    for row in rows:
+                        self.assertEqual(row["allowed"] == "True", float(row["score"]) < cutoff["value"])
+
     def test_metrics_are_reproducible_and_match_the_request_log(self):
         cfg = configuration()
         with TemporaryDirectory() as directory:

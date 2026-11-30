@@ -76,7 +76,7 @@ class RateLimitDefense(Defense):
         }
 
     @classmethod
-    def from_config(cls, config: object) -> Self:
+    def from_config(cls, config: object, *, cutoff: float = 1.0) -> Self:
         if not isinstance(config, Mapping) or config.keys() != {"limits"}:
             raise ValueError("rate_limit configuration must contain a rate_limit.limits mapping")
         options = config["limits"]
@@ -91,7 +91,7 @@ class RateLimitDefense(Defense):
                 limits[key] = Limit(settings["threshold"], settings["window_seconds"])
             except ValueError as error:
                 raise ValueError(f"rate_limit.limits.{key}: {error}") from error
-        return cls(limits)
+        return cls(limits, cutoff=cutoff)
 
     def decide(self, req: DecisionRequest) -> Decision:
         # Read and update every counter before picking the strongest signal.

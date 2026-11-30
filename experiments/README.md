@@ -32,6 +32,29 @@ Blocked rows name the key with the highest ratio in `reason` (e.g.
 `rate_limit:device`). The report's original `device_count` baseline
 remains available as a separate defense.
 
+## Compare defenses across held-out seeds
+
+```sh
+python -m experiments.compare_defenses \
+  --config config/baseline_comparison.yaml --out results/baseline-comparison
+```
+
+The runner uses the existing synthetic workloads to compare no defense, the
+device-count rule, configurable rate limits, and the two-feature Random
+Forest. It fits the forest on the training seed, calibrates each active
+defense against the same 1% false-positive budget on the validation seed,
+and freezes the cutoffs for all five evaluation seeds. Each split includes
+all three workloads. Each workload starts with fresh detector state.
+
+Use a new output directory for each run. It contains `metrics.csv` with one
+row per seed, workload, and defense, a request-level `seed-*/results.csv`
+for each evaluation seed, and `run.json` with the configuration, cutoffs,
+validation false-positive rates, and source revision. Missing rates and
+detection times are `N/A`. The cost columns show allowed charges, attack
+charges avoided, remaining attack charges, and legitimate charges avoided
+separately. This experiment uses a different calibration protocol from the
+report's historical frozen-model replay below.
+
 ## Plug in another scenario
 
 `train_ml.py` supplies the current high-volume traffic. Scenario scripts can

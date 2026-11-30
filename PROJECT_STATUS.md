@@ -7,6 +7,7 @@
 - [x] The original report used a frozen calibration from `53b0479` and evaluation workloads from `e4f417d`. Keep these revisions when reproducing that snapshot. [Frozen-model replay](experiments/README.md#replay-with-a-frozen-model)
 - [x] William prepared the Random Forest interface for an ordered feature list and a fresh extractor per replay. The default forest still uses IP and device counts.
 - [x] Adriana's realistic legitimate traffic profile adds local busy hours, optional second devices, and occasional retries after failed verification. [Realistic profile configuration](experiments/README.md#opt-into-realistic-legitimate-traffic)
+- [x] William ran the five-seed benchmark on the realistic profile and added it to the report. [Benchmark results](experiments/results/realistic) · [Report source](report/draft_report.tex)
 
 ## Remaining work and ownership
 

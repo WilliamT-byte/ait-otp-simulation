@@ -1,34 +1,16 @@
 # AIT-OTP-Simulator
 
-A safe, simulated environment for studying Artificially Inflated
-Traffic (AIT) against SMS-based One-Time Password (OTP) systems.
+A CSCE 477 project that compares defenses against artificially inflated
+traffic (AIT) in SMS one-time password (OTP) systems. It generates synthetic
+requests offline and sends no SMS messages.
 
-## Research Question
+## Research question
 
-How do different defensive techniques perform as artificially
-inflated OTP traffic becomes increasingly distributed and
-difficult to distinguish from legitimate user activity?
-
-## Objectives
-
-- Simulate legitimate OTP traffic
-- Simulate multiple AIT attack patterns
-- Evaluate rate limiting
-- Evaluate rule/risk-based detection
-- Evaluate machine-learning anomaly detection
-- Measure detection and false-positive rates
-- Measure detection latency
-- Estimate SMS costs prevented
-- Analyze defender costs
-- Analyze attacker economics (deferred)
-
-See [project status and ownership](PROJECT_STATUS.md) for the current baseline and remaining work.
-
-## Safety
-
-This project uses a simulated OTP/SMS environment and does not
-send real SMS messages or interact with real telecommunications
-services.
+How do rate limits and a Random Forest perform as synthetic attack traffic
+becomes more distributed? We compare them with a no-defense control using
+attack recall, legitimate block rate, time to first attack block, and
+simulated SMS charges. A separate benchmark measures how results change
+with a realistic legitimate-traffic profile.
 
 ## Setup
 
@@ -48,8 +30,9 @@ python -m unittest discover -s tests
 
 ## Running the simulation
 
-Run from the repository root (modules use package-relative imports, so
-always use `-m`):
+Run from the repository root. This command trains a separate forest on an
+independent simulation (seed + 1000) of each workload. It uses the YAML
+thresholds, which default to 0.5 for the forest and 2 for the device count.
 
 ```bash
 python -m src.run
@@ -95,23 +78,116 @@ All experiment settings live in the YAML file
 | `simulation.duration_hours` | Length of the simulated period |
 | `simulation.random_seed` | Master seed; same seed gives identical results |
 | `users.number` | Size of the simulated user population |
-| `legitimate_traffic.average_requests_per_user_per_day` | Mean OTP requests per legitimate user per day |
-| `attacks` | List of scenarios. `type` selects `high_volume`, `distributed`, or `low_and_slow`. `name` labels the scenario in results. Other keys configure the generator. |
-| `defenses` | Defenses to compare: `none`, `ml`, `device_count`, `rate_limit` |
+| `legitimate_traffic.average_requests_per_user_per_day` | Mean initial OTP requests per legitimate user per day |
+| `legitimate_traffic.profile` | `legacy` by default. Set to `realistic` for busy hours, verification retries, and second devices. |
+| `attacks` | List of scenarios. `type` selects `high_volume`, `distributed`, or `low_and_slow`. `name` labels it in the results and defaults to `type`. The remaining keys configure the selected generator. |
+| `defenses` | Configurations to compare: `none`, `ml`, `device_count`, `rate_limit` |
+| `rate_limit.limits` | Configurable thresholds and windows by IP, account, device, and destination |
 | `device_count.threshold` | Block when the device has at least this many prior attempts in the last hour. Defaults to 2. Blocked attempts count toward future decisions. |
-| `rate_limit.limits` | Per-key thresholds and time windows for IP, account, device, or destination. See the [configuration example](experiments/README.md#compare-configurable-rate-limits). |
 | `ml.threshold` | Block when the Random Forest attack score is at or above this |
 | `cost.default_sms_cost` | USD per SMS for destinations not listed below |
 | `cost.sms_cost_per_country` | Per-destination-country SMS price, e.g. `{LV: 0.25}` |
 
-The `ml` defense trains on a separate simulated run (seed + 1000) of the
-same scenario, never on the traffic it is evaluated on. For a comparison
-across unseen scenarios, see the
-[frozen-model replay](experiments/README.md#replay-with-a-frozen-model).
+The default scenarios replay the same 19,869 legitimate requests over 24
+hours with seed 42.
 
-See the [held-out seed comparison and charts](experiments/README.md#compare-defenses-across-held-out-seeds) to run all four configurations on the same streams with fixed cutoffs.
+| Scenario | Synthetic sources | Attack requests | Timing |
+| --- | ---: | ---: | --- |
+| `concentrated` | 10 | 10,000 | A burst window per source |
+| `spread_out` | 1,000 | 10,000 | Uniform across the day |
+| `low_and_slow` | 100 | 2,400 | Roughly hourly per source |
 
-### Output columns (`results.csv`)
+## Reproduce the frozen-model comparison
+
+The report's frozen-model comparison uses a single forest and both cutoffs
+saved from separate concentrated training and validation runs. Calibration
+used commit `53b0479` and a 1% validation false-positive budget. Evaluation used
+`e4f417d` and its default YAML configuration (seed 42). Run from the
+repository root with the environment from Setup active.
+
+```bash
+repo_dir=$(pwd)
+replay_dir=$(mktemp -d)
+git worktree add --detach "$replay_dir/calibration" 53b0479
+git worktree add --detach "$replay_dir/evaluation" e4f417d
+
+(cd "$replay_dir/calibration" && python -B -m experiments.train_ml \
+    --save-calibration "$repo_dir/results/report-calibration.joblib")
+(cd "$replay_dir/evaluation" && python -B -m experiments.evaluate_holdout \
+    --calibration "$repo_dir/results/report-calibration.joblib" \
+    --out "$repo_dir/results/report-replay")
+
+git worktree remove "$replay_dir/calibration"
+git worktree remove "$replay_dir/evaluation"
+rmdir "$replay_dir"
+```
+
+The evaluation loads the forest cutoff of `0.05461891964731361` and device
+cutoff of `2` from the saved file. Each workload starts with fresh detector
+state. The forest and device rule both blocked 99.80% of concentrated attack
+requests. On spread-out traffic they blocked 1.23% and 5.07%, respectively.
+Both blocked zero low-and-slow attack requests. Their legitimate block
+rates were 0.10% and 0.33% in every workload.
+
+For the report's SMS cost, sum `sms_cost` for allowed rows using decimal
+arithmetic. For attack cost avoided, sum it for rows where `allowed=False`
+and `is_attack=True`. Group each sum by scenario and defense and round
+only the totals to cents.
+
+## Reproduce the five-seed comparisons
+
+The legacy profile run used commit `5cea549` and
+[`config/baseline_comparison.yaml`](config/baseline_comparison.yaml).
+The realistic profile run used commit `ce5c84e` and the same YAML with
+`profile: realistic` added under `legitimate_traffic`. To rerun the
+realistic profile, make that edit to a copy of the YAML and run:
+
+```bash
+python -m experiments.compare_defenses \
+  --config path/to/realistic-config.yaml --out results/realistic-comparison
+```
+
+Each profile fits the two-feature forest on base seed 100 and calibrates
+all three active configurations on seed 200 at a shared 1% validation
+false-positive budget. The calibrated settings stay fixed for evaluation
+seeds 300, 400, 500, 600, and 700. All three workloads appear in every
+split, and their attack requests are identical between profiles at each
+seed. The output includes one request CSV per seed, `metrics.csv`, and
+`run.json` with the full configuration, cutoffs, and source commit.
+Use a fresh output directory to rerun an experiment.
+See [profile settings and chart commands](experiments/README.md).
+
+Mean results across the five realistic-profile evaluation seeds:
+
+| Configuration | Concentrated recall | Spread-out recall | Low-and-slow recall | Legitimate block rate |
+| --- | ---: | ---: | ---: | ---: |
+| No defense | 0.00% | 0.000% | 0.00% | 0.000% |
+| Device count | 99.70% | 0.484% | 0.00% | 0.184% |
+| Configurable rate limits | 99.70% | 0.484% | 0.00% | 0.184% |
+| Random Forest | 99.70% | 0.002% | 0.00% | 0.018% |
+
+The two rate-limit configurations made identical decisions on these streams.
+The forest blocked one of 50,000 spread-out attack requests. Under the
+legacy profile, all three active configurations had the same decisions,
+with mean spread-out recall of 4.92% and a legitimate block rate of 0.32%.
+These comparisons include recalibration for each profile.
+
+Published benchmark summaries and run settings are available for the
+[legacy profile](experiments/results/legacy) and
+[realistic profile](experiments/results/realistic). Each directory includes
+per-seed metrics, the chart and its summary, and the exact configuration
+and revision in `run.json`.
+
+## Report and project status
+
+The [LaTeX report](report/draft_report.tex) documents both the frozen-model
+experiment and the five-seed benchmark. Build it from `report/` with
+`latexmk -pdf draft_report.tex` using a TeX installation with IEEEtran,
+`cite`, and `hyperref`.
+
+See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the remaining integration work.
+
+## Output columns (`results.csv`)
 
 Request fields (`timestamp`, `user_id`, `device_id`, `ip_address`,
 `ip_country`, `destination_id`, `destination_country`, `verified`,
@@ -132,9 +208,9 @@ For `device_count`, `score` is the number of prior attempts in the window.
 ## Other entry points
 
 ```bash
-python -m src.simulator.legitimate   # demo: 10 users, 24h of legitimate traffic
+python -m src.simulator.legitimate   # demo: 24h of realistic legitimate traffic
 python -m src.simulator.attacks      # demo: 10 attackers x 1000 requests
-python -m src.simulator.users        # demo: print 10 simulated users
+python -m src.simulator.users        # demo: print 10 realistic simulated users
 python -m experiments.train_ml       # Random Forest vs device-count rule study
 ```
 

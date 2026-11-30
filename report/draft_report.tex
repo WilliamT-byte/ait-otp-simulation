@@ -1,0 +1,325 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\null\vfill
+{\LARGE\bfseries AIT Detection \& Prevention\par}
+\vspace{1.5em}
+{\large CSCE 477 Final Project Report\par}
+\vspace{0.75em}
+{\large The Scraps\par}
+\vspace{1.5em}
+{\large Soohan Cho, Hayden Futch, David Corvaglia, Jonah Ozmetin,\par
+Adriana Long, Yuqing Cao, and William Tschirhart\par}
+\vfill\null
+\end{titlepage}
+
+\begin{abstract}
+Artificially inflated traffic (AIT) can trigger billable SMS verification
+messages, while blocking legitimate requests can prevent users from signing
+in. We built an offline simulator to compare a device-count rate limit and a
+Random Forest against a no-defense control. We replayed the same legitimate
+traffic alongside three synthetic attack workloads and kept the model and
+thresholds fixed after calibration on concentrated traffic. Both defenses
+blocked 99.80\% of concentrated attack requests and avoided \$74.85 in
+simulated attack charges. On spread-out traffic, the device rule blocked
+5.07\% of attack requests and the forest blocked 1.23\%. The forest blocked
+0.10\% of legitimate requests in every workload, compared with 0.33\% for
+the device rule. Neither defense blocked any low-and-slow attack requests.
+In a separate five-seed benchmark with busy hours and retries, the forest
+blocked one of 50,000 spread-out requests and both rate limits blocked 242.
+\end{abstract}
+
+\section{Introduction}
+
+Services use SMS one-time passwords (OTPs) to verify users during sign-in or
+account registration. An artificial verification request can trigger a billable
+message even if no one enters the code. This form of abuse is known as
+artificially inflated traffic (AIT), or SMS pumping~\cite{infobip}. A defense
+that intervenes before the message is sent can avoid the charge. If it blocks
+a legitimate request, however, the user may be unable to complete verification.
+For example, Google Cloud's SMS defense provides a fraud risk score that
+services can use to decide whether to send a message~\cite{google_sms_defense}.
+
+A defense based on recent request counts has a clear signal when a small
+number of sources repeatedly request codes. That signal can weaken when the
+same volume is spread across many sources. Huh et al. studied this problem
+using 9.4 million operational SMS request logs and evaluated a detector that
+combined request attributes, entity history, and country-level traffic
+signals~\cite{huh2025}. We focus on a controlled comparison of two defenses
+that use short-term request history.
+
+We built an offline simulator that replays labeled synthetic OTP requests in
+timestamp order. A device-based rate limit and a Random Forest each make
+independent decisions on the same requests. A no-defense control allows every
+request, and a mock gateway records what each allowed message would cost.
+
+We ask how defenses calibrated on concentrated traffic perform on three
+workloads that vary in source concentration and timing. We compare attack
+recall, legitimate requests blocked, time to the first blocked attack
+request, and simulated SMS charges.
+
+\section{System Design and Implementation}
+
+\subsection{Request Generation and Replay}
+
+The Python simulator generates legitimate and artificial OTP requests from a
+YAML configuration that specifies the workload, defenses, and message prices.
+It merges both streams in timestamp order and assigns a unique ID to each
+request within the scenario. Before advancing to the next request, the runner
+passes the same request to each configured defense, as illustrated for
+the frozen-model experiment in Fig.~\ref{fig:replay}.
+Each configuration starts the scenario with its own request history and mock
+gateway. This lets us compare decisions on identical traffic without one
+defense's blocks affecting another defense's input.
+
+\begin{figure}[!t]
+\centering
+\footnotesize
+\begin{tabular}{@{}ccc@{}}
+\multicolumn{3}{c}{\fbox{Merge and sort generated requests}} \\
+\multicolumn{3}{c}{$\downarrow$} \\
+\multicolumn{3}{c}{\fbox{Pass the pre-send fields of one request}} \\
+$\swarrow$ & $\downarrow$ & $\searrow$ \\
+\fbox{No defense} & \fbox{Device-count rule} & \fbox{Random Forest} \\
+$\searrow$ & $\downarrow$ & $\swarrow$ \\
+\multicolumn{3}{c}{\fbox{Log one decision per configuration}}
+\end{tabular}
+\caption{One iteration of the replay loop. Each configuration makes an
+independent decision on the same request and records any simulated SMS charge
+in its own gateway.}
+\label{fig:replay}
+\end{figure}
+
+The runner gives each defense a pre-send record that contains the timestamp and
+source and destination metadata. The attack label and verification outcome
+stay outside this record. Training uses the attack label as its target, and
+evaluation uses it to classify decision outcomes. For an allowed request, the
+mock gateway adds the configured price to that defense's total. The simulator
+sends no messages. The CSV log stores one row per request and configuration
+with the label, decision, score, and price the message would have cost if sent.
+
+\subsection{Defense Decisions}
+
+The no-defense control allows every request and establishes the cost of sending
+all messages. The device-count rule blocks a request when the number of prior
+attempts from the same device in the previous hour reaches a threshold. In
+the frozen-model comparison, the cutoff was two. We used scikit-learn's implementation of
+Breiman's Random Forest~\cite{breiman2001} with 100 trees. It scores each request
+using two rolling counts, one for the same IP
+address over the previous five minutes and one for the same device over the
+previous hour. It blocks a request when its AIT score reaches the cutoff.
+
+The rule and the forest use the same rolling-count implementation. For each
+request, the feature extractor removes expired entries, reads the counts, and
+then adds the current attempt to its history. This order excludes the current
+request from its own features while allowing every attempt, including a
+blocked one, to count toward future decisions. Raw IP addresses and device
+IDs serve as grouping keys. The forest receives only the resulting counts, and
+training uses the same feature extraction procedure as replay.
+
+\section{Evaluation Methodology}
+
+\subsection{Workloads}
+
+We simulated 24 hours of traffic for 10,000 users. The legitimate workload
+generator draws each user's request count from a Poisson distribution with
+mean two and places those requests uniformly throughout the day. The
+evaluation seed of 42 produced 19,869 legitimate requests, which we reused in
+all three workloads. The \emph{concentrated} workload adds 10,000 artificial
+requests from 10 sources. Each source sends its requests within a burst
+window spanning one-tenth of the simulated day. The \emph{spread-out}
+workload adds 10,000 artificial requests from 1,000 sources at uniformly
+sampled times across the day. The \emph{low-and-slow} workload adds 2,400
+artificial requests from 100 sources at roughly hourly intervals. The
+simulator charges a flat \$0.0075 per allowed message.
+
+\subsection{Training and Calibration}
+
+We trained one forest on a concentrated run with uniformly sampled attack
+times, using simulation base seed 126 and model seed 42. On a separate
+concentrated validation run with base seed 129, we selected both thresholds
+to maximize attack recall subject to a 1\% false-positive budget. The
+resulting cutoffs were approximately 0.054619 for the forest and two prior
+attempts for the device-count rule. We saved the fitted forest and both
+cutoffs before the new evaluation workloads were introduced. All three
+replays use that calibration, with fresh request histories for each
+workload. The repository identifies the code revisions for calibration and
+evaluation~\cite{simulator}.
+
+\subsection{Metrics}
+
+Attack recall is the fraction of labeled attack requests blocked. The
+false-positive rate is the fraction of legitimate requests blocked. Time to
+first detection is the elapsed simulated time from the first attack request
+to the first blocked attack request. We report it as N/A if the defense
+blocks none. SMS cost sums the prices of allowed requests. Attack cost
+avoided sums the prices of blocked artificial requests.
+
+\section{Results and Discussion}
+
+Table~\ref{tab:results} compares the frozen forest and device rule with
+the no-defense control.
+The forest and device-count rule blocked 20 and 65 legitimate requests,
+respectively, on the shared legitimate stream in each workload.
+
+\begin{table}[!t]
+\centering
+\caption{Frozen-model results for three 24-hour workloads, each with 19,869
+legitimate requests. Costs in U.S. dollars are summed using exact decimal
+prices and rounded independently to cents.}
+\label{tab:results}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\hline
+\textbf{Defense} & \shortstack[r]{\textbf{Attack}\\\textbf{recall}} &
+\shortstack[r]{\textbf{False-}\\\textbf{positive}\\\textbf{rate}} &
+\shortstack[r]{\textbf{First AIT}\\\textbf{block (s)}} &
+\shortstack[r]{\textbf{SMS}\\\textbf{cost}} &
+\shortstack[r]{\textbf{Attack cost}\\\textbf{avoided}} \\
+\hline
+\multicolumn{6}{@{}l}{\emph{Concentrated (10,000 attack requests)}} \\
+No defense        & 0.00\%  & 0.00\% & N/A      & \$224.02 & \$0.00 \\
+Device-count rule & 99.80\% & 0.33\% & 20.85    & \$148.68 & \$74.85 \\
+Random Forest    & 99.80\% & 0.10\% & 20.85    & \$149.02 & \$74.85 \\
+\hline
+\multicolumn{6}{@{}l}{\emph{Spread out (10,000 attack requests)}} \\
+No defense        & 0.00\%  & 0.00\% & N/A      & \$224.02 & \$0.00 \\
+Device-count rule & 5.07\%  & 0.33\% & 1,725.79 & \$219.73 & \$3.80 \\
+Random Forest    & 1.23\%  & 0.10\% & 1,930.22 & \$222.94 & \$0.92 \\
+\hline
+\multicolumn{6}{@{}l}{\emph{Low and slow (2,400 attack requests)}} \\
+No defense        & 0.00\%  & 0.00\% & N/A      & \$167.02 & \$0.00 \\
+Device-count rule & 0.00\%  & 0.33\% & N/A      & \$166.53 & \$0.00 \\
+Random Forest    & 0.00\%  & 0.10\% & N/A      & \$166.87 & \$0.00 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Concentrated Workload}
+
+Both defenses blocked 9,980 of 10,000 attack requests, with the first block
+coming 20.85 seconds after the first attack request arrived. Each avoided
+\$74.85 in attack charges. The device rule's lower total SMS cost comes from
+the 45 additional legitimate requests it blocked.
+
+\subsection{Spread-Out Workload}
+
+The device rule blocked 507 attack requests, compared with 123 for the
+forest. The rule made its first attack block about 3.4 minutes earlier and
+avoided \$3.80 in attack charges, compared with \$0.92 for the forest.
+
+\subsection{Low-and-Slow Workload}
+
+Both defenses allowed all 2,400 attack requests, which cost \$18.00 under
+each configuration. The two defenses still blocked legitimate requests.
+Those blocks account for the full reduction in total SMS cost relative to
+the control.
+
+\subsection{Five-Seed Traffic Profile Comparison}
+
+We ran a second benchmark with a configurable rate limiter alongside the
+device rule, forest, and no-defense control. We evaluated a legacy profile
+and a realistic profile with local busy hours, failed-verification retries,
+weighted countries, and optional second devices. Each pair of runs used
+identical attack requests. For each profile, we fit the forest on base
+seed 100 and selected cutoffs for the three active defenses on seed 200,
+using a 1\% validation false-positive budget. We held them fixed on seeds
+300, 400, 500, 600, and 700. All three workloads appeared in every split.
+The legacy run used revision \texttt{5cea549} and the realistic run used
+\texttt{ce5c84e}~\cite{simulator}.
+
+On the realistic profile, all three active configurations achieved
+99.70\% mean recall on concentrated traffic and zero on low-and-slow
+traffic. On spread-out traffic, both rate limits achieved 0.484\% mean
+recall and the forest achieved 0.002\%. The rate limits and forest
+blocked 0.184\% and 0.018\% of legitimate requests, respectively, on
+average. On the legacy profile, the three active configurations made
+identical decisions, with 4.92\% mean spread-out recall and a 0.32\%
+mean legitimate block rate. The comparison includes retraining and
+recalibration for each profile.
+
+\section{Limitations}
+
+The measured rates reflect the traffic generators. In the legacy profile,
+legitimate users have one device each, share a pool of IP addresses, and
+make requests at uniformly sampled times. Each artificial source uses a
+distinct device and IP key in both profiles.
+These choices affect how often identifiers recur, which directly shapes the
+rolling counts used by both defenses. Request rates and false-positive
+rates may differ under realistic shifts in user activity, retries, and
+shared network addresses.
+
+The frozen-model evaluation used one test seed. The five-seed benchmark
+measures new draws from the same workload generators. The workloads vary
+both timing and source concentration. The low-and-slow
+workload also changes total attack volume. A separate controlled experiment
+would be needed to estimate the effect of any one factor. The replay fixes
+all attempted requests in advance, so it does not measure how users or
+attackers respond to blocks.
+
+The cost figures cover modeled SMS charges at a flat per-message price.
+Estimating operational impact would also require carrier pricing, the cost
+of running each defense, and a measure of the disruption caused by
+legitimate blocks.
+
+\section{Conclusion and Future Work}
+
+The simulator compared pre-send OTP defenses on identical request streams
+with fixed calibration. Both defenses caught nearly all concentrated
+attack requests, few spread-out requests, and none in the low-and-slow
+workload. The forest blocked fewer legitimate requests, while the device
+rule caught more of the spread-out attack requests. Here, a strong result
+on concentrated traffic gave little indication of what either defense
+would block in the other workloads.
+
+The five-seed comparison also showed low spread-out recall under the
+realistic legitimate profile. Future experiments could vary timing or
+source concentration while holding other factors fixed. We would also
+compare current per-source counts with aggregate signals, such as
+destination-region request volume, and test whether those signals improve
+attack recall at a common validation false-positive budget.
+
+\newpage
+\begin{thebibliography}{9}
+\raggedright
+
+\bibitem{infobip}
+Infobip, ``Artificially inflated traffic (AIT): Causes and solutions.''
+[Online]. Available: \url{https://www.infobip.com/blog/artificially-inflated-traffic}
+
+\bibitem{google_sms_defense}
+Google Cloud, ``Detect and prevent SMS fraud,'' Google Cloud documentation.
+[Online]. Available: \url{https://docs.cloud.google.com/recaptcha/docs/sms-fraud-detection}
+
+\bibitem{huh2025}
+J. H. Huh \emph{et al.}, ``Preventing artificially inflated SMS attacks
+through large-scale traffic inspection,'' in \emph{Proc. 34th USENIX Security
+Symp.}, 2025, pp. 5405--5423.
+[Online]. Available: \url{https://www.usenix.org/conference/usenixsecurity25/presentation/huh}
+
+\bibitem{breiman2001}
+L. Breiman, ``Random forests,'' \emph{Machine Learning}, vol.~45, no.~1,
+pp.~5--32, 2001.
+\href{https://doi.org/10.1023/A:1010933404324}{doi: 10.1023/A:1010933404324}.
+
+\bibitem{simulator}
+The Scraps, ``AIT Detection \& Prevention,''
+\href{https://github.com/WilliamT-byte/ait-otp-simulation}{GitHub repository}.
+Calibration revision
+\href{https://github.com/WilliamT-byte/ait-otp-simulation/tree/53b0479943d6471f1080a8de1e6e34f175bf5888}{\texttt{53b0479}}.
+Evaluation configuration at
+\href{https://github.com/WilliamT-byte/ait-otp-simulation/blob/e4f417d2327de42cdbb3d805eb191f92d09eef48/config/simulation_config.yaml}{\texttt{e4f417d}}.
+Five-seed comparison settings and realistic profile at
+\href{https://github.com/WilliamT-byte/ait-otp-simulation/blob/ce5c84e01b5a1f0418080739dfba3d49ac99c732/experiments/README.md}{\texttt{ce5c84e}}.
+
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,110 @@
+{
+  "source": {
+    "revision": "ce5c84e01b5a1f0418080739dfba3d49ac99c732",
+    "dirty": false
+  },
+  "configuration": {
+    "simulation": {
+      "duration_hours": 24,
+      "random_seed": 42
+    },
+    "users": {
+      "number": 10000
+    },
+    "legitimate_traffic": {
+      "average_requests_per_user_per_day": 2,
+      "profile": "realistic"
+    },
+    "attacks": [
+      {
+        "name": "concentrated",
+        "type": "high_volume",
+        "number_of_attackers": 10,
+        "requests_per_attacker": 1000,
+        "timing_pattern": "burst",
+        "burst_duration_fraction": 0.1
+      },
+      {
+        "name": "spread_out",
+        "type": "distributed",
+        "number_of_attackers": 1000,
+        "requests_per_attacker": 10
+      },
+      {
+        "name": "low_and_slow",
+        "type": "low_and_slow",
+        "number_of_attackers": 100,
+        "requests_per_attacker": 24,
+        "jitter_seconds": 30
+      }
+    ],
+    "defenses": [
+      "none",
+      "device_count",
+      "rate_limit",
+      "ml"
+    ],
+    "rate_limit": {
+      "limits": {
+        "ip": {
+          "threshold": 20,
+          "window_seconds": 300
+        },
+        "account": {
+          "threshold": 4,
+          "window_seconds": 3600
+        },
+        "device": {
+          "threshold": 2,
+          "window_seconds": 3600
+        },
+        "destination": {
+          "threshold": 4,
+          "window_seconds": 3600
+        }
+      }
+    },
+    "experiment": {
+      "training_seed": 100,
+      "validation_seed": 200,
+      "evaluation_seeds": [
+        300,
+        400,
+        500,
+        600,
+        700
+      ],
+      "model_seed": 42,
+      "max_validation_fpr": 0.01
+    },
+    "cost": {
+      "default_sms_cost": 0.0075,
+      "sms_cost_per_country": {}
+    }
+  },
+  "feature_sets": {
+    "ml": [
+      "ip_requests_5min",
+      "device_requests_1h"
+    ]
+  },
+  "cutoffs": {
+    "device_count": {
+      "mode": "threshold",
+      "value": 3.0
+    },
+    "rate_limit": {
+      "mode": "threshold",
+      "value": 1.5
+    },
+    "ml": {
+      "mode": "threshold",
+      "value": 0.6293209870680763
+    }
+  },
+  "validation_false_positive_rates": {
+    "device_count": 0.001477309450163889,
+    "rate_limit": 0.001477309450163889,
+    "ml": 9.233184063524306e-05
+  }
+}

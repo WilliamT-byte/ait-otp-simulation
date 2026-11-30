@@ -9,6 +9,29 @@ python3.12 -m venv .venv
 .venv/bin/python -m unittest discover -s tests
 ```
 
+## Compare configurable rate limits
+
+Copy `config/simulation_config.yaml` to a new file. Add `rate_limit` to its
+`defenses` list and add the following section with the keys you want to
+test. These thresholds are examples.
+
+```yaml
+rate_limit:
+  limits:
+    ip: {threshold: 20, window_seconds: 300}
+    account: {threshold: 4, window_seconds: 3600}
+    device: {threshold: 2, window_seconds: 3600}
+    destination: {threshold: 4, window_seconds: 3600}
+```
+
+Run `python -m src.run --config path/to/your_config.yaml --out results/rate-limits`.
+Each threshold is the number of prior attempts needed to block the next
+request. It includes blocked attempts within the window. The CSV score is
+the highest ratio of prior attempts to threshold across configured keys.
+Blocked rows name the key with the highest ratio in `reason` (e.g.
+`rate_limit:device`). The report's original `device_count` baseline
+remains available as a separate defense.
+
 ## Plug in another scenario
 
 `train_ml.py` supplies the current high-volume traffic. Scenario scripts can

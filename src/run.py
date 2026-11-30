@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from .defenses.baseline import DeviceCountDefense, NoDefense
+from .defenses.baseline import DeviceCountDefense, NoDefense, RateLimitDefense
 from .evaluation.metrics import summarize_rows
 from .simulator.attacks import (
     generate_distributed_attack,
@@ -73,6 +73,8 @@ def build_defense(name: str, cfg: dict, attack: dict) -> Defense:
         return NoDefense()
     if name == "device_count":
         return DeviceCountDefense(threshold=cfg.get("device_count", {}).get("threshold", 2))
+    if name == "rate_limit":
+        return RateLimitDefense.from_config(cfg.get("rate_limit"))
     if name == "ml":
         from .defenses.ml import MLDefense  # lazy: sklearn only needed for ml
 
@@ -84,7 +86,7 @@ def build_defense(name: str, cfg: dict, attack: dict) -> Defense:
             threshold=cfg["ml"]["threshold"],
             seed=seed,
         )
-    raise ValueError(f"Unknown defense {name!r}; choose from ['device_count', 'ml', 'none']")
+    raise ValueError(f"Unknown defense {name!r}; choose from ['device_count', 'ml', 'none', 'rate_limit']")
 
 
 def replay(

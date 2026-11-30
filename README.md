@@ -20,7 +20,9 @@ difficult to distinguish from legitimate user activity?
 - Measure detection latency
 - Estimate SMS costs prevented
 - Analyze defender costs
-- Analyze attacker economics
+- Analyze attacker economics (deferred)
+
+See [project status and ownership](PROJECT_STATUS.md) for the current baseline and remaining work.
 
 ## Safety
 
@@ -94,9 +96,10 @@ All experiment settings live in the YAML file
 | `simulation.random_seed` | Master seed; same seed gives identical results |
 | `users.number` | Size of the simulated user population |
 | `legitimate_traffic.average_requests_per_user_per_day` | Mean OTP requests per legitimate user per day |
-| `attacks` | List of attack scenarios. `type` selects the generator (`high_volume`), `name` labels it in results, every other key is passed to the generator (e.g. `number_of_attackers`, `requests_per_attacker`) |
-| `defenses` | Defenses to compare: `none`, `ml`, `device_count` |
+| `attacks` | List of scenarios. `type` selects `high_volume`, `distributed`, or `low_and_slow`. `name` labels the scenario in results. Other keys configure the generator. |
+| `defenses` | Defenses to compare: `none`, `ml`, `device_count`, `rate_limit` |
 | `device_count.threshold` | Block when the device has at least this many prior attempts in the last hour. Defaults to 2. Blocked attempts count toward future decisions. |
+| `rate_limit.limits` | Per-key thresholds and time windows for IP, account, device, or destination. See the [configuration example](experiments/README.md#compare-configurable-rate-limits). |
 | `ml.threshold` | Block when the Random Forest attack score is at or above this |
 | `cost.default_sms_cost` | USD per SMS for destinations not listed below |
 | `cost.sms_cost_per_country` | Per-destination-country SMS price, e.g. `{LV: 0.25}` |
@@ -105,6 +108,8 @@ The `ml` defense trains on a separate simulated run (seed + 1000) of the
 same scenario, never on the traffic it is evaluated on. For a comparison
 across unseen scenarios, see the
 [frozen-model replay](experiments/README.md#replay-with-a-frozen-model).
+
+See the [held-out seed comparison and charts](experiments/README.md#compare-defenses-across-held-out-seeds) to run all four configurations on the same streams with fixed cutoffs.
 
 ### Output columns (`results.csv`)
 

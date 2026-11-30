@@ -157,6 +157,53 @@ class PipelineTests(TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown legitimate traffic profile"):
             generate_traffic(cfg, cfg["attacks"][0], 7)
 
+    def test_shared_destinations_replay_both_classes_in_the_same_country_pools(self):
+        realistic = {
+            **CONFIG,
+            "legitimate_traffic": {
+                **CONFIG["legitimate_traffic"],
+                "profile": "realistic",
+                "verify_probability": 0,
+                "retry_probability": 1,
+            },
+        }
+        cfg = {
+            **realistic,
+            "simulation": {**realistic["simulation"], "shared_destinations_per_country": 3},
+        }
+        scenario = CONFIG["attacks"][0]
+        original = generate_traffic(realistic, scenario, 7)
+        shared = generate_traffic(cfg, scenario, 7)
+        self.assertEqual(shared, generate_traffic(cfg, scenario, 7))
+        self.assertEqual(original, [
+            replace(request, destination_id=before.destination_id)
+            for request, before in zip(shared, original, strict=True)
+        ])
+
+        countries = {}
+        by_label = {False: set(), True: set()}
+        mapping = {}
+        for before, request in zip(original, shared, strict=True):
+            country = request.destination_country
+            countries.setdefault(country, set()).add(request.destination_id)
+            by_label[request.is_attack].add(request.destination_id)
+            key = (country, before.destination_id)
+            self.assertEqual(mapping.setdefault(key, request.destination_id), request.destination_id)
+        self.assertTrue(by_label[False] & by_label[True])
+        self.assertTrue(all(len(ids) <= 3 for ids in countries.values()))
+        self.assertEqual(sum(map(len, countries.values())), len(set.union(*countries.values())))
+
+    def test_shared_destination_pool_requires_a_positive_integer(self):
+        for value in (None, 0, -2, False, 1.5, "3"):
+            cfg = {
+                **CONFIG,
+                "simulation": {**CONFIG["simulation"], "shared_destinations_per_country": value},
+            }
+            with self.subTest(value=value), self.assertRaisesRegex(
+                ValueError, "shared_destinations_per_country"
+            ):
+                generate_traffic(cfg, cfg["attacks"][0], 7)
+
     def test_summary_has_a_line_per_scenario_and_defense(self):
         self.assertEqual(len(summarize(self.rows).splitlines()), 4)
 

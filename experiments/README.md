@@ -101,6 +101,24 @@ population for both profiles. The standard configurations omit `profile`,
 which selects `legacy` and reproduces the original traffic. Use a separate
 output directory for runs with realistic traffic.
 
+## Share synthetic destinations between traffic classes
+
+In a copy of either configuration, add this setting under its existing
+`simulation` section:
+
+```yaml
+simulation:
+  shared_destinations_per_country: 100
+```
+
+The value is the number of synthetic IDs available within each destination
+country. Normal and attack requests use the same pool. A destination is
+mapped consistently within each seed, including for retries. The setting
+changes only the destination IDs, so the original countries, message
+prices, and request timing still apply. Use a separate output directory and
+record the pool size for any comparison. Omit the setting to reproduce
+existing results.
+
 ## Plug in another scenario
 
 `train_ml.py` supplies the current high-volume traffic. Scenario scripts can

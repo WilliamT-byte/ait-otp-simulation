@@ -13,6 +13,7 @@ No real SMS is ever sent; see SMSGateway.
 import argparse
 import csv
 from collections.abc import Callable
+from itertools import chain
 from pathlib import Path
 
 import yaml
@@ -24,6 +25,7 @@ from .simulator.attacks import (
     generate_high_volume_attack,
     generate_low_and_slow_attack,
 )
+from .simulator.destinations import assign_shared_destinations
 from .simulator.legitimate import (
     generate_legitimate_traffic,
     generate_realistic_legitimate_traffic,
@@ -52,7 +54,8 @@ def scenario_name(attack: dict) -> str:
 
 def generate_traffic(cfg: dict, attack: dict, seed: int) -> list[OTPRequest]:
     """One simulated run: legitimate traffic plus one attack scenario."""
-    hours = cfg["simulation"]["duration_hours"]
+    simulation = cfg["simulation"]
+    hours = simulation["duration_hours"]
     number_of_users = cfg["users"]["number"]
     settings = dict(cfg["legitimate_traffic"])
     profile = settings.pop("profile", "legacy")
@@ -75,6 +78,10 @@ def generate_traffic(cfg: dict, attack: dict, seed: int) -> list[OTPRequest]:
     if attack["type"] not in ATTACKS:
         raise ValueError(f"Unknown attack type {attack['type']!r}; choose from {sorted(ATTACKS)}")
     attacks = ATTACKS[attack["type"]](attack_users, duration_hours=hours, seed=seed + 2, **params)
+    if "shared_destinations_per_country" in simulation:
+        return merge(assign_shared_destinations(
+            chain(legit, attacks), seed=seed, per_country=simulation["shared_destinations_per_country"],
+        ))
     return merge(legit, attacks)
 
 

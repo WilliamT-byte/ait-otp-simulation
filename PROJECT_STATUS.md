@@ -8,11 +8,11 @@
 - [x] William prepared the Random Forest interface for an ordered feature list and a fresh extractor per replay. The default forest still uses IP and device counts.
 - [x] Adriana's realistic legitimate traffic profile adds local busy hours, optional second devices, and occasional retries after failed verification. [Realistic profile configuration](experiments/README.md#opt-into-realistic-legitimate-traffic)
 - [x] William ran the five-seed benchmark on the realistic profile and added it to the report. [Benchmark results](experiments/results/realistic) · [Report source](report/draft_report.tex)
+- [x] The simulator can assign both traffic classes to shared synthetic destination pools. [Pool configuration](experiments/README.md#share-synthetic-destinations-between-traffic-classes)
 
 ## Remaining work and ownership
 
 - [ ] **Jonah** — Add standalone risk scoring and behavioral features.
-- [ ] **Shared destinations** — Confirm ownership and coordinate the traffic changes with Adriana. William can take the integration once the request fields are agreed.
 - [ ] **William** — Integrate the work and run the five-seed comparison with no defense, device count, configurable limits, risk rules, the two-feature forest, and the expanded forest. Regenerate the charts and update the report from the measured results.
 
 The dashboard, adaptive scenario, and attacker-profit model are deferred. All traffic and destinations remain synthetic.

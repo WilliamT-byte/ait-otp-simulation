@@ -3,9 +3,8 @@ Main simulation runner.
 
     python -m src.run --config config/simulation_config.yaml --out results
 
-Generates legitimate traffic once, then for every attack scenario in the
-config merges it with that scenario's attack traffic and replays the
-combined stream, in timestamp order, through every configured defense.
+For each attack scenario, generates and merges both streams, then replays
+the combined stream in timestamp order through every configured defense.
 Writes one row per (request, defense) to <out>/results.csv.
 
 No real SMS is ever sent; see SMSGateway.
@@ -25,9 +24,12 @@ from .simulator.attacks import (
     generate_high_volume_attack,
     generate_low_and_slow_attack,
 )
-from .simulator.legitimate import generate_legitimate_traffic
+from .simulator.legitimate import (
+    generate_legitimate_traffic,
+    generate_realistic_legitimate_traffic,
+)
 from .simulator.traffic import RESULT_COLUMNS, Defense, OTPRequest, SMSGateway, merge
-from .simulator.users import generate_simulated_users
+from .simulator.users import generate_realistic_users, generate_simulated_users
 
 # Scenario `type` in the config -> generator. Add new attack generators here.
 ATTACKS = {
@@ -51,19 +53,28 @@ def scenario_name(attack: dict) -> str:
 def generate_traffic(cfg: dict, attack: dict, seed: int) -> list[OTPRequest]:
     """One simulated run: legitimate traffic plus one attack scenario."""
     hours = cfg["simulation"]["duration_hours"]
-    users = generate_simulated_users(cfg["users"]["number"], seed=seed)
-    legit = generate_legitimate_traffic(
-        users,
-        duration_hours=hours,
-        average_requests_per_user=(
-            cfg["legitimate_traffic"]["average_requests_per_user_per_day"] * hours / 24
-        ),
-        seed=seed + 1,
-    )
+    number_of_users = cfg["users"]["number"]
+    settings = dict(cfg["legitimate_traffic"])
+    profile = settings.pop("profile", "legacy")
+    average = settings.pop("average_requests_per_user_per_day") * hours / 24
+    attack_users = generate_simulated_users(number_of_users, seed=seed)
+    if profile == "legacy":
+        legit = generate_legitimate_traffic(attack_users, hours, average, seed + 1)
+    elif profile == "realistic":
+        legitimate_users = generate_realistic_users(
+            number_of_users,
+            seed=seed,
+            two_device_fraction=settings.pop("two_device_fraction", 0.3),
+        )
+        legit = generate_realistic_legitimate_traffic(
+            legitimate_users, hours, average, seed + 1, **settings,
+        )
+    else:
+        raise ValueError(f"Unknown legitimate traffic profile {profile!r}; choose legacy or realistic")
     params = {k: v for k, v in attack.items() if k not in ("type", "name")}
     if attack["type"] not in ATTACKS:
         raise ValueError(f"Unknown attack type {attack['type']!r}; choose from {sorted(ATTACKS)}")
-    attacks = ATTACKS[attack["type"]](users, duration_hours=hours, seed=seed + 2, **params)
+    attacks = ATTACKS[attack["type"]](attack_users, duration_hours=hours, seed=seed + 2, **params)
     return merge(legit, attacks)
 
 

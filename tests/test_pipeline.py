@@ -117,6 +117,46 @@ class PipelineTests(TestCase):
     def test_same_seed_is_reproducible(self):
         self.assertEqual(simulate(CONFIG), self.rows)
 
+    def test_realistic_profile_replays_configured_retries_and_second_devices(self):
+        cfg = {
+            **CONFIG,
+            "defenses": ["none", "device_count"],
+            "legitimate_traffic": {
+                **CONFIG["legitimate_traffic"],
+                "profile": "realistic",
+                "verify_probability": 0,
+                "retry_probability": 1,
+                "two_device_fraction": 1,
+                "primary_device_probability": 0,
+            },
+        }
+        rows = simulate(cfg)
+        self.assertEqual(rows, simulate(cfg))
+        legitimate = [r for r in rows if r["defense"] == "none" and not r["is_attack"]]
+        self.assertTrue(legitimate)
+        self.assertTrue(all(not r["verified"] and r["device_id"].endswith("_b") for r in legitimate))
+        scenario = cfg["attacks"][0]
+        self.assertEqual(
+            [replace(r, request_id=-1) for r in generate_traffic(cfg, scenario, 7) if r.is_attack],
+            [replace(r, request_id=-1) for r in generate_traffic(CONFIG, scenario, 7) if r.is_attack],
+        )
+        self.assertEqual(len(rows), 2 * (len(legitimate) + 120))
+
+        cfg["legitimate_traffic"]["max_attempts"] = 1
+        initial = [
+            r for r in simulate(cfg) if r["defense"] == "none" and not r["is_attack"]
+        ]
+        self.assertGreater(len(legitimate), len(initial))
+        self.assertLessEqual(len(legitimate), 2 * len(initial))
+
+    def test_unknown_legitimate_traffic_profile_is_rejected(self):
+        cfg = {
+            **CONFIG,
+            "legitimate_traffic": {**CONFIG["legitimate_traffic"], "profile": "unknown"},
+        }
+        with self.assertRaisesRegex(ValueError, "Unknown legitimate traffic profile"):
+            generate_traffic(cfg, cfg["attacks"][0], 7)
+
     def test_summary_has_a_line_per_scenario_and_defense(self):
         self.assertEqual(len(summarize(self.rows).splitlines()), 4)
 

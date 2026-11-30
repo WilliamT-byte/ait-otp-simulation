@@ -68,6 +68,39 @@ The figure shows each seed's recall and false-positive rate alongside the
 mean and range. The summary CSV reports how many seeds detected an attack
 and summarizes time to first block for those seeds.
 
+## Opt into realistic legitimate traffic
+
+Copy `config/baseline_comparison.yaml` to a new file and replace its
+`legitimate_traffic` section with the following. The same section also
+works in a copy of `config/simulation_config.yaml` for the standard runner.
+
+```yaml
+legitimate_traffic:
+  profile: realistic
+  average_requests_per_user_per_day: 2
+  busy_hours: true
+  two_device_fraction: 0.3
+  primary_device_probability: 0.7
+  verify_probability: 0.9
+  retry_probability: 0.8
+  max_attempts: 2
+  mean_retry_delay_seconds: 60
+```
+
+These values are the realistic defaults, with the rate of initial sessions
+set by the configuration. Each user's local hour affects when a session
+starts. Accounts use Adriana's synthetic country weights and can have two
+devices. After a failed verification, a user may retry on the same device
+and destination. The default allows one retry per session, with a delay of
+30 seconds plus an exponential draw with a 60-second mean. Retries add to
+the initial request volume and stop at the end of the simulation.
+
+The selected profile applies to training, validation, and evaluation.
+Synthetic attack traffic, including its geography, uses the original
+population for both profiles. The standard configurations omit `profile`,
+which selects `legacy` and reproduces the original traffic. Use a separate
+output directory for runs with realistic traffic.
+
 ## Plug in another scenario
 
 `train_ml.py` supplies the current high-volume traffic. Scenario scripts can

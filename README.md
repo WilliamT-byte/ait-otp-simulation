@@ -67,21 +67,20 @@ per request and defense to `<out>/results.csv`, grouped by request within
 each scenario.
 
 The summary reports the share of attack requests blocked and the share of
-legitimate requests blocked. First detection is the simulated time from the
-first attack request to the first blocked attack request. It is `N/A` when
-no attack is blocked. SMS cost covers allowed requests. Cost prevented
-covers blocked requests, including any legitimate requests blocked.
+legitimate requests blocked. A rate is `N/A` when that class is absent.
+First detection is the simulated time from the first attack request to the
+first blocked attack request, or `N/A` when no attack is blocked. SMS cost
+covers allowed requests. Cost prevented covers all blocked requests, including
+legitimate ones. The summary sums prices as decimals and rounds the totals
+to cents.
 
-Example summary (default config):
+Excerpt from the default run with scenario-matched training:
 
 ```
 scenario             defense       attacks blocked  legit blocked first detection (s)   SMS cost  cost prevented
-concentrated         none                    0.00%          0.00%                 N/A    $224.02           $0.00
-concentrated         ml                     99.77%          0.03%               55.00    $149.14          $74.87
-concentrated         device_count           99.80%          0.33%               55.00    $148.68          $75.34
 spread_out           none                    0.00%          0.00%                 N/A    $224.02           $0.00
-spread_out           ml                     28.69%          5.46%              437.00    $194.37          $29.65
-spread_out           device_count            5.05%          0.33%             1819.00    $219.74           $4.27
+spread_out           ml                     28.99%          5.48%              623.71    $194.12          $29.90
+spread_out           device_count            5.07%          0.33%             1725.79    $219.73           $4.29
 ```
 
 ### Configuration

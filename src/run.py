@@ -19,6 +19,7 @@ from pathlib import Path
 import yaml
 
 from .defenses.baseline import DeviceCountDefense, NoDefense
+from .evaluation.metrics import summarize_rows
 from .simulator.attacks import (
     generate_distributed_attack,
     generate_high_volume_attack,
@@ -129,34 +130,27 @@ def simulate(
     return rows
 
 
+def _format_rate(rate: float | None) -> str:
+    return "N/A" if rate is None else f"{rate:.2%}"
+
+
 def summarize(rows: list[dict]) -> str:
     """Report detection, false positives, simulated latency, and SMS costs."""
-    groups: dict[tuple, list[dict]] = {}
-    for r in rows:
-        groups.setdefault((r["scenario"], r["defense"]), []).append(r)
-
     lines = [
         f"{'scenario':<20} {'defense':<12} {'attacks blocked':>16} "
         f"{'legit blocked':>14} {'first detection (s)':>19} "
         f"{'SMS cost':>10} {'cost prevented':>15}"
     ]
-    for (scenario, defense), group in groups.items():
-        attacks = [r for r in group if r["is_attack"]]
-        legit = [r for r in group if not r["is_attack"]]
-        blocked_attacks = [r for r in attacks if not r["allowed"]]
-        latency = "N/A"
-        if blocked_attacks:
-            first_attack = min(r["timestamp"] for r in attacks)
-            first_detection = min(r["timestamp"] for r in blocked_attacks)
-            latency = f"{(first_detection - first_attack).total_seconds():.2f}"
-        blocked_legit = sum(not r["allowed"] for r in legit)
-        incurred = sum(r["sms_cost"] for r in group if r["allowed"])
-        prevented = sum(r["sms_cost"] for r in group if not r["allowed"])
+    for (scenario, defense), metrics in summarize_rows(rows).items():
+        elapsed = metrics.first_detection_seconds
+        latency = "N/A" if elapsed is None else f"{elapsed:.2f}"
+        incurred = f"${metrics.sms_cost:,.2f}"
+        prevented = f"${metrics.cost_prevented:,.2f}"
         lines.append(
             f"{scenario:<20} {defense:<12} "
-            f"{len(blocked_attacks) / max(len(attacks), 1):>16.2%} "
-            f"{blocked_legit / max(len(legit), 1):>14.2%} {latency:>19} "
-            f"{'$' + format(incurred, ',.2f'):>10} {'$' + format(prevented, ',.2f'):>15}"
+            f"{_format_rate(metrics.recall):>16} "
+            f"{_format_rate(metrics.false_positive_rate):>14} {latency:>19} "
+            f"{incurred:>10} {prevented:>15}"
         )
     return "\n".join(lines)
 

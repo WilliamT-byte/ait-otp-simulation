@@ -166,6 +166,21 @@ class PipelineTests(TestCase):
         result = summarize(rows).splitlines()[1].split()
         self.assertEqual(result[4], "0.00")
 
+    def test_summary_rounds_exact_totals_and_marks_missing_class_rates(self):
+        attack = {
+            "scenario": "small",
+            "defense": "none",
+            "timestamp": datetime(2026, 1, 1),
+            "is_attack": True,
+            "allowed": True,
+            "sms_cost": 0.0075,
+        }
+        _header, result = summarize([attack, attack]).splitlines()
+
+        self.assertEqual(
+            result.split(), ["small", "none", "0.00%", "N/A", "N/A", "$0.02", "$0.00"]
+        )
+
 
     def test_held_out_scenarios_reuse_calibration_with_fresh_history(self):
         scenario = CONFIG["attacks"][0]
